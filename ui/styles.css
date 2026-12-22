@@ -1080,6 +1080,81 @@ html[data-texture="scanline"] .viewport {
 [data-theme="doraemon"] .nav-tab.active,
 [data-theme="pokemon_gb"] .nav-tab.active { color: #ffffff; }
 
+/* v2.2.0 Full-Screen Solid Retro Auto-Update Takeover */
+.update-fullscreen-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 995;
+  background: var(--bg2);
+  display: grid;
+  place-items: center;
+  padding: 28px;
+}
+.update-card {
+  width: min(760px, 94vw);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  border: 4px solid var(--gold);
+  box-shadow: 10px 10px 0 var(--shadow);
+  background: var(--panel);
+}
+.update-title-bar {
+  background: var(--gold);
+  color: #1c1826;
+  padding: 12px 18px;
+  border-bottom: 4px solid var(--border);
+}
+.update-body {
+  padding: 24px 28px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+.upd-ver-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 14px;
+  background: var(--bg2);
+  border: 3px solid var(--border);
+}
+.upd-ver-pill {
+  padding: 8px 18px;
+  font-size: 22px;
+  font-weight: 900;
+  border: 3px solid var(--border);
+}
+.upd-ver-pill.old { background: var(--panel); color: var(--muted); }
+.upd-ver-pill.new { background: var(--good); color: #16161a; box-shadow: 4px 4px 0 var(--shadow); }
+.upd-ver-arrow { font-size: 16px; color: var(--accent); }
+.upd-lead { font-size: 14px; color: var(--text); text-align: center; line-height: 1.5; margin: 0; }
+.upd-notes-label { color: var(--accent); margin-bottom: -10px; }
+.upd-notes-box {
+  margin: 0;
+  padding: 14px 16px;
+  min-height: 110px;
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--bg2);
+  border: 3px solid var(--border-dim);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.upd-progress-wrap { display: flex; flex-direction: column; gap: 8px; }
+.upd-meter { height: 22px; border: 3px solid var(--border); background: var(--bg2); }
+.upd-status-text { font-size: 12px; font-weight: 800; color: var(--text); text-align: center; }
+.upd-status-text.err { color: var(--danger); }
+.upd-status-text.ok { color: var(--good); }
+.upd-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; padding-top: 4px; }
+.upd-main-btn { padding: 14px 34px; font-size: 13px; border-width: 3px; box-shadow: 5px 5px 0 var(--shadow); }
+.upd-main-btn:disabled { opacity: 0.7; cursor: wait; }
+
 @media (max-width: 1180px) {
   .split-grid { grid-template-columns: 1fr !important; gap: 16px; }
   .split-handle { display: none; }

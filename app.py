@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 
 import webview
 
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 BASE_DIR = Path(__file__).parent
 BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
 EXPORT_DIR = (
@@ -143,7 +143,23 @@ class GrindEngine:
         self.pomo_idle_sec: float = 0.0
         self.pomo_warned: bool = False
         self.pomo_penalty_applied: bool = False
-        self.update_info: Dict[str, Any] = {"available": False, "version": APP_VERSION, "url": "https://github.com/Teeertho/GrindOS/releases/latest"}
+        self.update_info: Dict[str, Any] = {
+            "available": False,
+            "current_version": APP_VERSION,
+            "version": APP_VERSION,
+            "url": "https://github.com/Teeertho/GrindOS/releases/latest",
+            "asset_url": "",
+            "asset_name": "",
+            "asset_size": 0,
+            "notes": "",
+        }
+        self.update_state: Dict[str, Any] = {
+            "status": "idle",  # 'idle' | 'checking' | 'downloading' | 'installing' | 'error'
+            "progress": 0,
+            "downloaded_mb": 0.0,
+            "total_mb": 0.0,
+            "error": "",
+        }
         self.session = SessionStats()
 
         self._live_state: Dict[str, Any] = {}
@@ -151,29 +167,133 @@ class GrindEngine:
         self.logger.log("SESSION", f"GrindOS v{APP_VERSION} engine initialized (work_mode={self.work_mode}, pomo={self.pomo_phase} {int(self.pomo_remaining_sec)}/{int(self.pomo_total_sec)}s)")
         threading.Thread(target=self._check_github_update, daemon=True, name="GrindUpdateCheck").start()
 
-    def _check_github_update(self):
+    @staticmethod
+    def _ver_tuple(v: str):
+        nums = []
+        for p in str(v or "").lstrip("vV").strip().split("."):
+            try:
+                nums.append(int("".join(ch for ch in p if ch.isdigit()) or "0"))
+            except Exception:
+                nums.append(0)
+        return tuple((nums + [0, 0, 0])[:3])
+
+    def _check_github_update(self) -> Dict[str, Any]:
+        self.update_state["status"] = "checking"
+        self.update_state["error"] = ""
         try:
             import urllib.request, json as _json
             req = urllib.request.Request(
                 "https://api.github.com/repos/Teeertho/GrindOS/releases/latest",
                 headers={"User-Agent": f"GrindOS/{APP_VERSION}"},
             )
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with urllib.request.urlopen(req, timeout=8) as resp:
                 data = _json.loads(resp.read().decode("utf-8"))
             tag = str(data.get("tag_name", "")).lstrip("vV").strip()
             url = str(data.get("html_url", "https://github.com/Teeertho/GrindOS/releases/latest"))
-            def _ver_tuple(v):
-                nums = []
-                for p in v.split("."):
-                    try: nums.append(int("".join(ch for ch in p if ch.isdigit()) or "0"))
-                    except Exception: nums.append(0)
-                return tuple((nums + [0, 0, 0])[:3])
-            if tag and _ver_tuple(tag) > _ver_tuple(APP_VERSION):
-                self.update_info = {"available": True, "version": tag, "url": url}
-                self.logger.log("UPDATE", f"New version available: v{tag}")
-                self._fire_popup("UPDATE AVAILABLE", f"GrindOS v{tag} is out!", "Click UPDATE pill in top bar", "boost", "compact")
-        except Exception:
-            pass
+            notes = str(data.get("body", "") or "").strip()[:1800]
+            asset_url, asset_name, asset_size = "", "", 0
+            for a in (data.get("assets") or []):
+                nm = str(a.get("name", ""))
+                if nm.lower().endswith(".exe"):
+                    asset_url = str(a.get("browser_download_url", ""))
+                    asset_name = nm
+                    asset_size = int(a.get("size", 0) or 0)
+                    break
+            is_newer = bool(tag and self._ver_tuple(tag) > self._ver_tuple(APP_VERSION))
+            self.update_info = {
+                "available": is_newer,
+                "current_version": APP_VERSION,
+                "version": tag or APP_VERSION,
+                "url": url,
+                "asset_url": asset_url,
+                "asset_name": asset_name,
+                "asset_size": asset_size,
+                "notes": notes,
+            }
+            if is_newer:
+                self.logger.log("UPDATE", f"New version available: v{tag} ({asset_name})")
+                self._fire_popup("UPDATE AVAILABLE", f"GrindOS v{tag} ready!", "Open GrindOS to install", "boost", "compact")
+            self.update_state["status"] = "idle"
+            return dict(self.update_info)
+        except Exception as exc:
+            self.update_state["status"] = "idle"
+            self.update_state["error"] = str(exc)
+            return dict(self.update_info)
+
+    def _build_updater_script(self, installer_path: Path, exe_path: Path) -> Path:
+        import tempfile
+        script_path = Path(tempfile.gettempdir()) / "grindos_apply_update.cmd"
+        script = (
+            "@echo off\r\n"
+            "title GrindOS Auto-Updater\r\n"
+            "ping -n 3 127.0.0.1 >nul\r\n"
+            "taskkill /f /im GrindOS.exe >nul 2>&1\r\n"
+            "ping -n 2 127.0.0.1 >nul\r\n"
+            f'"{installer_path}" /SILENT /NORESTART /CLOSEAPPLICATIONS /SUPPRESSMSGBOXES\r\n'
+            "ping -n 2 127.0.0.1 >nul\r\n"
+            f'if exist "{exe_path}" start "" "{exe_path}"\r\n'
+            f'del /f /q "{installer_path}" >nul 2>&1\r\n'
+            '(goto) 2>nul & del "%~f0"\r\n'
+        )
+        script_path.write_text(script, encoding="utf-8")
+        return script_path
+
+    def start_seamless_update(self, quit_cb=None) -> Dict[str, Any]:
+        if self.update_state.get("status") in ("downloading", "installing"):
+            return {"ok": True, "state": dict(self.update_state)}
+        info = dict(self.update_info)
+        asset_url = info.get("asset_url", "")
+        ver = info.get("version", "latest")
+        if not info.get("available") or not asset_url:
+            return {"ok": False, "error": "No installer asset found for this release."}
+
+        def _worker():
+            import subprocess, tempfile, urllib.request
+            try:
+                self.update_state.update({"status": "downloading", "progress": 0, "downloaded_mb": 0.0, "total_mb": round(info.get("asset_size", 0) / 1048576.0, 2), "error": ""})
+                self.logger.log("UPDATE", f"Downloading {info.get('asset_name') or asset_url}...")
+                dest = Path(tempfile.gettempdir()) / f"GrindOS-Update-v{ver}.exe"
+                req = urllib.request.Request(asset_url, headers={"User-Agent": f"GrindOS/{APP_VERSION}"})
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    total = int(resp.headers.get("Content-Length") or info.get("asset_size") or 0)
+                    done = 0
+                    with open(dest, "wb") as out:
+                        while True:
+                            chunk = resp.read(131072)
+                            if not chunk:
+                                break
+                            out.write(chunk)
+                            done += len(chunk)
+                            pct = int(min(99, (done / total) * 100)) if total > 0 else 50
+                            self.update_state.update({
+                                "progress": pct,
+                                "downloaded_mb": round(done / 1048576.0, 2),
+                                "total_mb": round(total / 1048576.0, 2) if total else 0.0,
+                            })
+                if not dest.exists() or dest.stat().st_size < 1_000_000:
+                    raise RuntimeError("Downloaded installer file looks incomplete.")
+                self.update_state.update({"status": "installing", "progress": 100})
+                exe_path = Path(sys.executable) if getattr(sys, "frozen", False) else Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "GrindOS" / "GrindOS.exe"
+                script_path = self._build_updater_script(dest, exe_path)
+                self.logger.log("UPDATE", f"Download complete ({round(dest.stat().st_size / 1048576.0, 2)} MB). Launching updater & restarting...")
+                CREATE_NEW_PROCESS_GROUP = 0x00000200
+                DETACHED_PROCESS = 0x00000008
+                subprocess.Popen(
+                    ["cmd.exe", "/c", str(script_path)],
+                    creationflags=CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS,
+                    close_fds=True,
+                )
+                time.sleep(0.4)
+                if quit_cb:
+                    quit_cb()
+                else:
+                    os._exit(0)
+            except Exception as exc:
+                self.logger.log("UPDATE", f"Update failed: {exc}", level="ERROR")
+                self.update_state.update({"status": "error", "error": str(exc)})
+
+        threading.Thread(target=_worker, daemon=True, name="GrindSeamlessUpdate").start()
+        return {"ok": True, "state": dict(self.update_state)}
 
     def save_pomo_state(self):
         try:
@@ -713,6 +833,9 @@ class GrindEngine:
                         self.save_pomo_state()
             if self._tick_count % 15 == 0:
                 self.save_pomo_state()
+            # Re-check GitHub releases every 30 minutes automatically
+            if self._tick_count > 0 and self._tick_count % 1800 == 0:
+                threading.Thread(target=self._check_github_update, daemon=True, name="GrindUpdatePoll").start()
 
             pomo_live = self.get_pomo_live()
             if state != self._last_logged_state or app_name != self._last_logged_app:
@@ -735,6 +858,7 @@ class GrindEngine:
                 "blacklisted_app_name": blacklisted_app_name,
                 "pomodoro": pomo_live,
                 "update_info": dict(self.update_info),
+                "update_state": dict(self.update_state),
                 "app_version": APP_VERSION,
                 "xp_tick": round(xp_gain, 2),
                 "combo": cinfo_now,
@@ -1087,6 +1211,13 @@ class GrindAPI:
             webbrowser.open(str(url))
             return {"ok": True}
         return {"ok": False}
+
+    def check_update_now(self) -> Dict[str, Any]:
+        info = self.engine._check_github_update()
+        return {"ok": True, "update_info": info}
+
+    def start_update(self) -> Dict[str, Any]:
+        return self.engine.start_seamless_update(quit_cb=self.quit_cb)
 
     def get_logs(self) -> Dict[str, Any]:
         return {

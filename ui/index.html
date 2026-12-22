@@ -21,7 +21,7 @@
           <span class="status-led" id="status-led"></span>
           <span class="pixel brand-name">GRIND<span class="c-accent">OS</span></span>
         </div>
-        <span class="rom-tag mono">v2.1.0</span>
+        <span class="rom-tag mono">v2.2.0</span>
       </div>
 
       <div class="hud-stats">
@@ -694,6 +694,7 @@
                 <input type="checkbox" id="cfg-notifs" class="retro-switch" />
               </label>
               <div class="btn-row">
+                <button class="arc-btn btn-primary btn-mini" id="btn-check-updates">CHECK FOR UPDATES</button>
                 <button class="arc-btn btn-mini" id="btn-test-sfx">TEST SFX</button>
                 <button class="arc-btn btn-mini" id="btn-refresh-mons">REFRESH MONS</button>
                 <button class="arc-btn btn-mini" id="btn-reset-today">RESET TODAY</button>
@@ -830,7 +831,7 @@
     <div class="box modal-card">
       <div class="box-title-bar"><span class="pixel xs">QUICK SETUP (15 SECONDS)</span></div>
       <div class="modal-body cfg-stack">
-        <p style="font-size:13px">Welcome to <strong>GrindOS v2.0</strong>! Pick your defaults and start earning XP right away:</p>
+        <p style="font-size:13px">Welcome to <strong>GrindOS v2.2</strong>! Pick your defaults and start earning XP right away:</p>
         <div class="field-group">
           <label class="field-label">DEFAULT POMODORO SPRINT</label>
           <div class="preset-row" id="ob-pomo-pills">
@@ -856,6 +857,38 @@
           </select>
         </div>
         <button class="arc-btn btn-primary" id="btn-ob-finish" style="width:100%">START GRINDING!</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="update-fullscreen-modal hidden" id="update-modal" role="dialog" aria-modal="true" aria-labelledby="upd-heading">
+    <div class="box update-card">
+      <div class="box-title-bar update-title-bar">
+        <span class="pixel sm" id="upd-heading">★ UPDATE AVAILABLE ★</span>
+        <span class="mono" style="font-weight:900;font-size:12px" id="upd-asset-size"></span>
+      </div>
+      <div class="update-body">
+        <div class="upd-ver-row">
+          <span class="upd-ver-pill old mono" id="upd-cur-ver">v2.2.0</span>
+          <span class="upd-ver-arrow pixel">▶</span>
+          <span class="upd-ver-pill new mono" id="upd-new-ver">v2.3.0</span>
+        </div>
+        <p class="upd-lead">A brand-new version of <strong>GrindOS</strong> is ready. One click downloads the installer, closes GrindOS, installs the update silently, and relaunches automatically.</p>
+        <div class="upd-notes-label pixel xs">WHAT'S NEW</div>
+        <pre class="upd-notes-box mono" id="upd-notes">Fetching release notes...</pre>
+        <div class="upd-progress-wrap" id="upd-progress-wrap">
+          <div class="meter-frame upd-meter">
+            <div class="meter-fill fill-xp" id="upd-progress-bar" style="width: 0%"></div>
+          </div>
+          <div class="upd-status-text mono" id="upd-status-text">Ready to download &amp; install seamlessly.</div>
+        </div>
+        <div class="upd-actions">
+          <button class="arc-btn btn-primary upd-main-btn" id="btn-upd-now">
+            <span class="pixel sm">UPDATE NOW</span>
+          </button>
+          <button class="arc-btn" id="btn-upd-github">GITHUB</button>
+          <button class="arc-btn" id="btn-upd-later">LATER</button>
+        </div>
       </div>
     </div>
   </div>

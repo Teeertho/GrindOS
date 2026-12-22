@@ -10,6 +10,7 @@ const state = {
   lastQuoteText: "",
   typeTimer: null,
   expandedBrowsers: new Set(),
+  updateDismissed: false,
 };
 
 const BROWSER_NAMES = {
@@ -251,6 +252,59 @@ function applyCustomColors(settings) {
   }
 }
 
+function syncUpdateModal(upd, updState) {
+  const modal = document.getElementById("update-modal");
+  if (!modal) return;
+  const st = updState || { status: "idle", progress: 0, downloaded_mb: 0, total_mb: 0, error: "" };
+  const busy = st.status === "downloading" || st.status === "installing";
+  const hasUpdate = Boolean(upd && upd.available && upd.version);
+  if (!hasUpdate && !busy) {
+    modal.classList.add("hidden");
+    return;
+  }
+  if (!busy && state.updateDismissed) {
+    modal.classList.add("hidden");
+    return;
+  }
+  modal.classList.remove("hidden");
+  const curEl = document.getElementById("upd-cur-ver");
+  const newEl = document.getElementById("upd-new-ver");
+  const szEl = document.getElementById("upd-asset-size");
+  const notesEl = document.getElementById("upd-notes");
+  const barEl = document.getElementById("upd-progress-bar");
+  const txtEl = document.getElementById("upd-status-text");
+  const btnNow = document.getElementById("btn-upd-now");
+  const btnLater = document.getElementById("btn-upd-later");
+  if (curEl) curEl.textContent = `v${(upd && upd.current_version) || "2.2.0"}`;
+  if (newEl) newEl.textContent = `v${(upd && upd.version) || "latest"}`;
+  const mb = upd && upd.asset_size ? (Number(upd.asset_size) / 1048576).toFixed(1) : "";
+  if (szEl) szEl.textContent = mb ? `${mb} MB INSTALLER` : "";
+  if (notesEl) notesEl.textContent = (upd && upd.notes) ? upd.notes : "Bug fixes, tracking improvements, and polish.";
+  const pct = Math.max(0, Math.min(100, Number(st.progress || 0)));
+  if (barEl) barEl.style.width = `${pct}%`;
+  if (txtEl) {
+    txtEl.className = "upd-status-text mono";
+    if (st.status === "downloading") {
+      const tot = st.total_mb ? `${Number(st.total_mb).toFixed(2)} MB` : "? MB";
+      txtEl.textContent = `Downloading update... ${pct}% (${Number(st.downloaded_mb || 0).toFixed(2)} / ${tot})`;
+    } else if (st.status === "installing") {
+      txtEl.classList.add("ok");
+      txtEl.textContent = "Closing GrindOS, installing update & restarting automatically...";
+    } else if (st.status === "error") {
+      txtEl.classList.add("err");
+      txtEl.textContent = `Update failed: ${st.error || "Unknown error"} — try again or use GITHUB.`;
+    } else {
+      txtEl.textContent = "One click downloads, closes, installs & relaunches GrindOS.";
+    }
+  }
+  if (btnNow) {
+    btnNow.disabled = busy;
+    const lbl = btnNow.querySelector("span") || btnNow;
+    lbl.textContent = st.status === "downloading" ? `DOWNLOADING ${pct}%` : st.status === "installing" ? "INSTALLING..." : st.status === "error" ? "RETRY UPDATE" : "UPDATE NOW";
+  }
+  if (btnLater) btnLater.disabled = busy;
+}
+
 function renderAll(d) {
   if (!d) return;
   state.data = d;
@@ -319,18 +373,20 @@ function renderAll(d) {
   document.getElementById("btn-widget-toggle").classList.toggle("on", Boolean(settings.widget_enabled));
   document.getElementById("btn-pet-toggle").classList.toggle("on", Boolean(settings.pet_enabled !== false));
 
-  // Auto-update pill from GitHub releases/latest
+  // Full-screen seamless auto-updater & topbar pill from GitHub releases/latest
   const upd = live && live.update_info;
+  const updState = (live && live.update_state) || { status: "idle", progress: 0, downloaded_mb: 0, total_mb: 0, error: "" };
   const updBtn = document.getElementById("btn-update-pill");
   if (updBtn) {
     if (upd && upd.available && upd.version) {
       updBtn.classList.remove("hidden");
-      updBtn.textContent = `★ v${upd.version}`;
+      updBtn.textContent = updState.status === "downloading" ? `↓ ${updState.progress || 0}%` : `★ v${upd.version}`;
       updBtn.dataset.url = upd.url || "https://github.com/Teeertho/GrindOS/releases/latest";
     } else {
       updBtn.classList.add("hidden");
     }
   }
+  syncUpdateModal(upd, updState);
   // Quick Command Bar active states
   document.querySelectorAll(".q-pomo").forEach((b) => b.classList.toggle("active", Number(b.dataset.qp) === Number(settings.pomo_work_min || 50)));
   document.querySelectorAll(".q-brk").forEach((b) => b.classList.toggle("active", Number(b.dataset.qb) === Number(settings.pomo_break_min || 10)));
@@ -1147,9 +1203,58 @@ function bindEvents() {
   const pnIn = document.getElementById("cfg-pomo-neutral");
   if (pnIn) pnIn.addEventListener("change", (e) => saveSetting({ pomo_count_neutral: e.target.checked }, e.target.checked ? "Chill sprint rule ON" : "Strict sprint rule ON"));
 
-  // Update pill + Quick Command Bar + Categorized Options Sub-tabs + Radar Click-to-Blacklist + Onboarding
+  // Update pill re-opens full-screen seamless updater modal + modal & manual check buttons
   const updBtn = document.getElementById("btn-update-pill");
-  if (updBtn) updBtn.addEventListener("click", () => { if (updBtn.dataset.url) callApi("open_url", updBtn.dataset.url); });
+  if (updBtn) updBtn.addEventListener("click", () => {
+    SFX.click();
+    state.updateDismissed = false;
+    if (state.data && state.data.live) syncUpdateModal(state.data.live.update_info, state.data.live.update_state);
+  });
+  const updNow = document.getElementById("btn-upd-now");
+  if (updNow) updNow.addEventListener("click", async () => {
+    SFX.toggleOn();
+    state.updateDismissed = false;
+    updNow.disabled = true;
+    const res = await callApi("start_update");
+    if (res && !res.ok) {
+      updNow.disabled = false;
+      showToast({ kicker: "UPDATE ERROR", title: res.error || "Could not start update", kind: "idle", duration: 6000 });
+    }
+    poll();
+  });
+  const updLater = document.getElementById("btn-upd-later");
+  if (updLater) updLater.addEventListener("click", () => {
+    SFX.click();
+    state.updateDismissed = true;
+    const m = document.getElementById("update-modal");
+    if (m) m.classList.add("hidden");
+  });
+  const updGh = document.getElementById("btn-upd-github");
+  if (updGh) updGh.addEventListener("click", () => {
+    const url = (state.data && state.data.live && state.data.live.update_info && state.data.live.update_info.url) || "https://github.com/Teeertho/GrindOS/releases/latest";
+    callApi("open_url", url);
+  });
+  const checkUpdBtn = document.getElementById("btn-check-updates");
+  if (checkUpdBtn) checkUpdBtn.addEventListener("click", async () => {
+    SFX.click();
+    checkUpdBtn.disabled = true;
+    const oldTxt = checkUpdBtn.textContent;
+    checkUpdBtn.textContent = "CHECKING...";
+    const res = await callApi("check_update_now");
+    checkUpdBtn.disabled = false;
+    checkUpdBtn.textContent = oldTxt;
+    const info = res && res.update_info;
+    if (info && info.available) {
+      SFX.achievement();
+      state.updateDismissed = false;
+      syncUpdateModal(info, { status: "idle", progress: 0, downloaded_mb: 0, total_mb: 0, error: "" });
+    } else if (res && res.ok) {
+      showToast({ kicker: "UP TO DATE", title: `GrindOS v${(info && info.current_version) || "2.2.0"} is the latest!`, kind: "combo" });
+    } else {
+      showToast({ kicker: "UPDATE CHECK", title: "Could not reach GitHub", kind: "idle" });
+    }
+    poll();
+  });
 
   const qCmd = document.getElementById("quick-cmd-bar");
   if (qCmd) {
