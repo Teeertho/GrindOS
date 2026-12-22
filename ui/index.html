@@ -21,7 +21,7 @@
           <span class="status-led" id="status-led"></span>
           <span class="pixel brand-name">GRIND<span class="c-accent">OS</span></span>
         </div>
-        <span class="rom-tag mono">v2.2.1</span>
+        <span class="rom-tag mono">v2.2.2</span>
       </div>
 
       <div class="hud-stats">
@@ -204,13 +204,15 @@
               <div class="clock-info">
                 <div class="hero-cockpit">
                   <div class="pomo-dial-wrap">
-                    <svg class="pomo-dial-svg" viewBox="0 0 120 120" width="112" height="112" aria-label="Pomodoro radial progress">
-                      <circle class="dial-track" cx="60" cy="60" r="48" fill="none" stroke-width="12" />
-                      <circle class="dial-arc" id="pomo-dial-arc" cx="60" cy="60" r="48" fill="none" stroke-width="12" stroke-dasharray="301.59" stroke-dashoffset="301.59" transform="rotate(-90 60 60)" />
-                    </svg>
-                    <div class="dial-center">
-                      <div class="dial-phase pixel" id="pomo-dial-phase">POMO</div>
-                      <div class="dial-time mono" id="pomo-phase-lbl">50:00</div>
+                    <div class="pomo-dial-ring">
+                      <svg class="pomo-dial-svg" viewBox="0 0 120 120" width="118" height="118" aria-label="Pomodoro radial progress">
+                        <circle class="dial-track" cx="60" cy="60" r="48" fill="none" stroke-width="12" />
+                        <circle class="dial-arc" id="pomo-dial-arc" cx="60" cy="60" r="48" fill="none" stroke-width="12" stroke-dasharray="301.59" stroke-dashoffset="301.59" transform="rotate(-90 60 60)" />
+                      </svg>
+                      <div class="dial-center">
+                        <div class="dial-phase pixel" id="pomo-dial-phase">POMO</div>
+                        <div class="dial-time mono" id="pomo-phase-lbl">50:00</div>
+                      </div>
                     </div>
                     <div class="pomo-btns dial-btns">
                       <button class="arc-btn btn-mini" id="btn-pomo-toggle">PAUSE</button>
@@ -240,6 +242,17 @@
                 </div>
               </div>
             </div>
+            <div class="clock-meters-bar meters-split">
+              <div class="meter-block">
+                <div class="meter-head"><span id="combo-label">COMBO · WARMING UP</span><span class="c-gold" id="combo-mult-text">1.0x XP</span></div>
+                <div class="meter-frame lg"><div class="meter-fill fill-combo" id="combo-bar" style="width: 0%"></div></div>
+              </div>
+              <div class="idle-block" id="idle-block">
+                <div class="meter-head"><span id="idle-status-text">AFK SENSOR</span><span class="mono c-muted" style="font-size:11px">LIMIT: <strong id="idle-limit-badge">10s</strong></span></div>
+                <div class="meter-frame lg"><div class="meter-fill fill-idle" id="idle-bar" style="width: 0%"></div></div>
+                <div class="meter-foot"><span id="idle-elapsed-text">0.0s inactive</span><span id="idle-today-text">AFK: 00:00</span></div>
+              </div>
+            </div>
           </article>
 
           <article class="box task-card hud-widget" id="panel-target" data-wid="target" draggable="true">
@@ -248,35 +261,29 @@
               <span class="cat-badge cat-neutral" id="tracked-cat-chip">NEUTRAL</span>
             </div>
             <div class="task-body">
-              <div class="tracked-app-row">
-                <div class="app-glyph mono" id="tracked-glyph">PR</div>
-                <div class="tracked-meta">
-                  <div class="tracked-name" id="tracked-app-name">Scanning Monitor 1...</div>
-                  <div class="tracked-title mono" id="tracked-window-title">Waiting for active window</div>
+              <div class="today-pie-hero" id="today-pie-strip">
+                <div class="pie-svg-wrap pie-hero-wrap">
+                  <svg id="today-pie-svg" viewBox="0 0 100 100" width="176" height="176" aria-label="Today time split"></svg>
+                  <div class="pie-center-lbl mono">
+                    <span class="pie-pct-big" id="today-pie-pct">100%</span>
+                    <span class="pie-pct-sub">FOCUS</span>
+                  </div>
                 </div>
+                <div class="pie-legend-grid mono" id="today-pie-legend"></div>
               </div>
-              <div class="secondary-strip mono">
-                <span class="sec-tag">MON 2</span>
-                <span class="sec-val" id="secondary-app-text">No secondary window</span>
-                <span class="sec-ignored hidden" id="secondary-ignored-tag">IGNORED</span>
-              </div>
-              <div class="meters-split">
-                <div class="meter-block">
-                  <div class="meter-head"><span id="combo-label">COMBO · WARMING UP</span><span class="c-gold" id="combo-mult-text">1.0x XP</span></div>
-                  <div class="meter-frame lg"><div class="meter-fill fill-combo" id="combo-bar" style="width: 0%"></div></div>
+              <div class="tracked-compact-bar">
+                <div class="tracked-compact-left">
+                  <div class="app-glyph sm mono" id="tracked-glyph">PR</div>
+                  <div class="tracked-meta">
+                    <div class="tracked-name sm" id="tracked-app-name">Scanning Monitor 1...</div>
+                    <div class="tracked-title mono" id="tracked-window-title">Waiting for active window</div>
+                  </div>
                 </div>
-                <div class="idle-block" id="idle-block">
-                  <div class="meter-head"><span id="idle-status-text">AFK SENSOR</span><span class="mono c-muted" style="font-size:11px">LIMIT: <strong id="idle-limit-badge">10s</strong></span></div>
-                  <div class="meter-frame lg"><div class="meter-fill fill-idle" id="idle-bar" style="width: 0%"></div></div>
-                  <div class="meter-foot"><span id="idle-elapsed-text">0.0s inactive</span><span id="idle-today-text">AFK: 00:00</span></div>
+                <div class="secondary-strip compact mono">
+                  <span class="sec-tag">MON 2</span>
+                  <span class="sec-val" id="secondary-app-text">No secondary window</span>
+                  <span class="sec-ignored hidden" id="secondary-ignored-tag">IGNORED</span>
                 </div>
-              </div>
-              <div class="today-pie-strip" id="today-pie-strip">
-                <div class="pie-svg-wrap">
-                  <svg id="today-pie-svg" viewBox="0 0 100 100" width="84" height="84" aria-label="Today time split"></svg>
-                  <div class="pie-center-lbl mono" id="today-pie-pct">100%</div>
-                </div>
-                <div class="pie-legend mono" id="today-pie-legend"></div>
               </div>
             </div>
           </article>

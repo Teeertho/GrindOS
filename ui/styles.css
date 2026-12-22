@@ -1033,21 +1033,26 @@ html[data-texture="scanline"] .viewport {
 .opt-subtabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .radar-win { cursor: pointer; }
 .pomo-chart .stack-seg.prod { background: var(--gold); }
-/* v2.1.0 Radial Pomodoro Dial, Donut Pie Charts & Clean Status Pills */
-.hero-cockpit { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-.pomo-dial-wrap { position: relative; display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
-.pomo-dial-svg { display: block; }
+/* v2.1.0/v2.2.2 Radial Pomodoro Dial (pixel-centered), Big Pie Focus Card & Balanced Clock Meters */
+.clock-card, .task-card { display: flex; flex-direction: column; }
+.clock-inner { padding: 16px 20px 14px; }
+.clock-meters-bar { padding: 0 20px 18px; margin-top: auto; }
+.hero-cockpit { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+.pomo-dial-wrap { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; gap: 6px; }
+.pomo-dial-ring { position: relative; width: 118px; height: 118px; display: grid; place-items: center; flex-shrink: 0; }
+.pomo-dial-svg { display: block; width: 118px; height: 118px; }
 .dial-track { stroke: var(--bg2); }
 .dial-arc { stroke: var(--accent); stroke-linecap: butt; transition: stroke-dashoffset 0.35s linear, stroke 0.2s; }
 .dial-arc.is-break { stroke: var(--good); }
 .dial-arc.is-warn { stroke: var(--danger); }
 .dial-center {
-  position: absolute; top: 0; left: 0; width: 112px; height: 112px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none;
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; pointer-events: none; gap: 2px;
 }
-.dial-phase { font-size: 8px; color: var(--muted); margin-bottom: 2px; }
-.dial-time { font-size: 19px; font-weight: 900; color: var(--text); }
-.dial-btns { justify-content: center; margin-top: 6px; }
+.dial-phase { font-size: 8px; color: var(--muted); line-height: 1; }
+.dial-time { font-size: 19px; font-weight: 900; color: var(--text); line-height: 1.05; }
+.dial-btns { justify-content: center; margin-top: 0; }
 .clock-stats-col { flex: 1; min-width: 210px; }
 .dash-pills-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .dash-pill {
@@ -1058,16 +1063,40 @@ html[data-texture="scanline"] .viewport {
 .dash-pill.danger { border-color: var(--danger); color: var(--danger); }
 .dash-pill.danger.zero { border-color: var(--good); color: var(--good); }
 .dash-pill.accent { border-color: var(--accent); color: var(--accent); }
-.today-pie-strip {
-  display: flex; align-items: center; gap: 14px;
-  margin-top: 10px; padding: 8px 10px;
-  background: var(--bg2); border: 2px solid var(--border-dim);
+.task-body { flex: 1; justify-content: space-between; padding: 16px 20px 18px; gap: 14px; }
+.today-pie-hero {
+  display: flex; align-items: center; justify-content: center; gap: 24px;
+  padding: 10px 8px; flex: 1; flex-wrap: wrap;
 }
 .pie-svg-wrap { position: relative; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+.pie-hero-wrap { width: 176px; height: 176px; }
 .pie-center-lbl {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  font-size: 13px; font-weight: 900; color: var(--text); pointer-events: none;
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 2px;
+  font-size: 15px; font-weight: 900; color: var(--text); pointer-events: none; line-height: 1;
 }
+.pie-pct-big { font-size: 28px; color: var(--text); }
+.pie-pct-sub { font-size: 9px; color: var(--muted); letter-spacing: 0.1em; }
+.pie-legend-grid { display: grid; grid-template-columns: repeat(2, minmax(120px, 1fr)); gap: 10px; flex: 1; max-width: 340px; }
+.pie-stat-tile {
+  padding: 10px 12px; background: var(--bg2);
+  border: 2px solid var(--border-dim); border-left: 5px solid var(--border);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.pie-tile-top { display: flex; align-items: center; justify-content: space-between; font-size: 10px; font-weight: 800; color: var(--muted); }
+.pie-tile-val { font-size: 18px; font-weight: 900; color: var(--text); line-height: 1.1; }
+.pie-tile-pct { font-size: 11px; font-weight: 800; }
+.tracked-compact-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 8px 12px; background: var(--bg2); border: 2px solid var(--border-dim);
+}
+.tracked-compact-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.app-glyph.sm { width: 34px; height: 34px; font-size: 12px; border-width: 2px; }
+.tracked-name.sm { font-size: 15px; font-weight: 800; line-height: 1.1; }
+.tracked-compact-left .tracked-title { font-size: 11px; margin-top: 1px; }
+.secondary-strip.compact { padding: 4px 8px; font-size: 11px; gap: 6px; background: var(--panel); max-width: 260px; }
+.secondary-strip.compact .sec-tag { padding: 2px 6px; font-size: 9px; }
+.secondary-strip.compact .sec-ignored { padding: 2px 6px; font-size: 9px; }
 .pie-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 11px; color: var(--text); }
 .pie-leg-item { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
 .pie-swatch { display: inline-block; width: 10px; height: 10px; border: 1px solid var(--border); }

@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 
 import webview
 
-APP_VERSION = "2.2.1"
+APP_VERSION = "2.2.2"
 BASE_DIR = Path(__file__).parent
 BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
 EXPORT_DIR = (

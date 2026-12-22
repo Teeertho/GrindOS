@@ -534,12 +534,18 @@ function renderHudTab(d) {
   if (pctEl) pctEl.textContent = `${today.focus_score ?? 100}%`;
   const legEl = document.getElementById("today-pie-legend");
   if (legEl) {
+    const totalAll = Math.max(1, pSec + nSec + uSec + iSec);
+    const pctOf = (v) => (pSec + nSec + uSec + iSec > 0 ? Math.round((v / totalAll) * 100) : 0);
     legEl.innerHTML = [
-      ["var(--good)", "PROD", fmtShort(pSec)],
-      ["var(--accent)", "NEUT", fmtShort(nSec)],
-      ["var(--danger)", "WASTE", fmtShort(uSec)],
-      ["var(--gold)", "AFK", fmtShort(iSec)],
-    ].map(([c, l, v]) => `<span class="pie-leg-item"><i class="pie-swatch" style="background:${c}"></i>${l}: ${v}</span>`).join("");
+      ["var(--good)", "PRODUCTIVE", pSec],
+      ["var(--accent)", "NEUTRAL", nSec],
+      ["var(--danger)", "WASTED", uSec],
+      ["var(--gold)", "AFK", iSec],
+    ].map(([c, l, v]) => `
+      <div class="pie-stat-tile" style="border-left-color:${c}">
+        <div class="pie-tile-top"><span>${l}</span><span class="pie-tile-pct" style="color:${c}">${pctOf(v)}%</span></div>
+        <div class="pie-tile-val">${fmtShort(v)}</div>
+      </div>`).join("");
   }
   document.getElementById("tracked-mon-label").textContent = tracked.monitor_label || "MON 1";
   document.getElementById("tracked-glyph").textContent = appCode(isPrivate ? "PRIVATE" : isBlocked ? "BLK" : isIdle ? "IDLE" : tracked.app_name || "", tracked.process_name || "");
