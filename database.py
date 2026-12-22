@@ -30,11 +30,36 @@ import hashlib
 import os
 import sys
 
-# SHA-256 hashes of authorized developer mode passphrases
-DEV_PASSWORD_HASHES = {
-    hashlib.sha256(b"grindos@tirtho").hexdigest(),
-    hashlib.sha256(b"grindos@souryo").hexdigest(),
-    hashlib.sha256(b"grindos@shounak").hexdigest(),
+# Map SHA-256 passphrases -> developer identity + exclusive signature theme!
+DEV_USERS = {
+    hashlib.sha256(b"grindos@tirtho").hexdigest(): {
+        "name": "tirtho",
+        "theme": "tirtho_edition",
+        "allow_kuromi": True,
+        "auto_pet": None,
+        "welcome": "Welcome Tirtho! Tirtho Edition + secret Kuromi unlocked!",
+    },
+    hashlib.sha256(b"grindos@souryo").hexdigest(): {
+        "name": "souryo",
+        "theme": "souryo_edition",
+        "allow_kuromi": False,
+        "auto_pet": None,
+        "welcome": "Welcome Souryo! Souryo Edition theme activated!",
+    },
+    hashlib.sha256(b"grindos@shounak").hexdigest(): {
+        "name": "shounak",
+        "theme": "shounak_edition",
+        "allow_kuromi": False,
+        "auto_pet": None,
+        "welcome": "Welcome Shounak! Shounak Edition theme activated!",
+    },
+    hashlib.sha256(b"grindos@adrija").hexdigest(): {
+        "name": "adrija",
+        "theme": "kuromi_night",
+        "allow_kuromi": True,
+        "auto_pet": "kuromi",
+        "welcome": "EASTER EGG UNLOCKED: Kuromi Night + Kuromi Mascot!",
+    },
 }
 
 def _default_data_dir() -> Path:
@@ -64,6 +89,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "pet_equipped_cloth": "",          # Equipped pet accessory/clothing ID
     "pet_equipped_toy": "",            # Equipped pet toy ID
     "dev_mode": False,                 # Unlocked via password in OPTIONS
+    "dev_user": "",                    # Active dev user ('tirtho'|'souryo'|'shounak'|'adrija')
     "track_self": False,               # Don't count GrindOS itself over Monitor 1 apps
     "daily_goal_minutes": 180,         # Daily productive target
     "start_in_work_mode": True,        # Start clocking immediately when launched
@@ -140,6 +166,7 @@ PET_SPECIES_CATALOG = [
     {"id": "cat", "name": "Mochi (Kitten)", "desc": "Chubby peach-cream kitten with huge sparkly eyes.", "cost": 0, "unlock_level": 1, "swatch": "#ffc38b"},
     {"id": "shiro", "name": "Shiro (Fluffy Pup)", "desc": "Shinchan's adorable cloud-white pup! Use with any theme.", "cost": 120, "unlock_level": 5, "swatch": "#f5f7ff"},
     {"id": "kuro", "name": "Kuro (Void Kitten)", "desc": "Tiny midnight kitten with bright golden starlight eyes.", "cost": 180, "unlock_level": 8, "swatch": "#2a2738"},
+    {"id": "kuromi", "name": "Kuromi (Exclusive)", "desc": "Secret mischievous jester bunny! Dances, smiles & winks.", "cost": 0, "unlock_level": 999, "swatch": "#c77dff", "exclusive": True},
 ]
 
 THEME_CATALOG = [
@@ -154,6 +181,11 @@ THEME_CATALOG = [
     {"id": "pokemon_gb", "name": "POKEMON GB", "description": "Handheld sage cream & Pokéball crimson.", "cost": 70, "preview": ["#eef4d4", "#e53935", "#3b82f6", "#7cb342"]},
     {"id": "arcade_16", "name": "ARCADE 16", "description": "Classic vibrant cobalt cabinet dark mode.", "cost": 0, "preview": ["#182240", "#00e5ff", "#ffd43b", "#38f274"]},
     {"id": "custom", "name": "CUSTOM", "description": "Your own custom picked color palette!", "cost": 0, "preview": ["#ff8fab", "#a2d2ff", "#bde0fe", "#ffc8dd"]},
+    # Exclusive Developer / Easter Egg Themes (hidden until unlocked via password!)
+    {"id": "tirtho_edition", "name": "TIRTHO EDITION", "description": "Exclusive obsidian, neon crimson & electric cyan.", "cost": 0, "preview": ["#0e0f1c", "#ff4d6d", "#00e5ff", "#ffd43b"], "exclusive": "tirtho"},
+    {"id": "souryo_edition", "name": "SOURYO EDITION", "description": "Exclusive emerald void, hyper mint & lime.", "cost": 0, "preview": ["#0f1b17", "#38f29e", "#a3e635", "#fef08a"], "exclusive": "souryo"},
+    {"id": "shounak_edition", "name": "SHOUNAK EDITION", "description": "Exclusive espresso iron, ember orange & amber.", "cost": 0, "preview": ["#1a120b", "#ff8c42", "#ffd166", "#fff1e6"], "exclusive": "shounak"},
+    {"id": "kuromi_night", "name": "KUROMI NIGHT", "description": "Exclusive velvet gothic lilac, pink & pearl!", "cost": 0, "preview": ["#16111f", "#e0aaff", "#ff85c0", "#ffffff"], "exclusive": "kuromi"},
 ]
 
 TEXTURE_CATALOG = [
@@ -1129,14 +1161,42 @@ class GrindDatabase:
 
     def verify_dev_password(self, password: str) -> Dict[str, Any]:
         h = hashlib.sha256((password or "").strip().encode("utf-8")).hexdigest()
-        if h in DEV_PASSWORD_HASHES:
-            self.update_settings({"dev_mode": True})
-            return {"ok": True}
-        return {"ok": False, "error": "Wrong developer password."}
+        info = DEV_USERS.get(h)
+        if not info:
+            return {"ok": False, "error": "Wrong developer password."}
+        now_iso = dt.datetime.now().isoformat(timespec="seconds")
+        with self._lock:
+            prof = self.conn.execute("SELECT unlocked_themes FROM profile WHERE id=1").fetchone()
+            raw = json.loads(prof["unlocked_themes"] or '["pastel_pop","shinchan","arcade_16","custom"]')
+            # Add this dev user's signature theme
+            if info["theme"] not in raw:
+                raw.append(info["theme"])
+            if info["allow_kuromi"] and "kuromi_night" not in raw:
+                raw.append("kuromi_night")
+            self.conn.execute("UPDATE profile SET unlocked_themes=? WHERE id=1", (json.dumps(raw),))
+            # Unlock Kuromi ONLY for adrija & tirtho!
+            if info["allow_kuromi"]:
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO unlocked_pets(species_id, unlocked_at) VALUES('kuromi', ?)",
+                    (now_iso,),
+                )
+            updates = {
+                "dev_mode": True,
+                "dev_user": info["name"],
+                "active_theme": info["theme"],
+            }
+            if info["auto_pet"]:
+                updates["pet_species"] = info["auto_pet"]
+            self.update_settings(updates)
+            self.conn.commit()
+            return {"ok": True, "user": info["name"], "theme": info["theme"], "msg": info["welcome"]}
 
     def dev_action(self, action: str) -> Dict[str, Any]:
-        if not self.get_settings().get("dev_mode"):
+        settings = self.get_settings()
+        if not settings.get("dev_mode"):
             return {"ok": False, "error": "Dev mode is locked."}
+        dev_user = settings.get("dev_user", "")
+        allow_kuromi = dev_user in ("tirtho", "adrija")
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
         with self._lock:
             if action == "lock":
@@ -1151,15 +1211,22 @@ class GrindDatabase:
                 self.conn.commit()
                 return {"ok": True, "msg": "+5,000 XP added!"}
             if action == "unlock_themes":
-                all_ids = [t["id"] for t in THEME_CATALOG]
+                all_ids = [
+                    t["id"] for t in THEME_CATALOG
+                    if not t.get("exclusive")
+                    or t["exclusive"] == dev_user
+                    or (t["exclusive"] == "kuromi" and allow_kuromi)
+                ]
                 self.conn.execute("UPDATE profile SET unlocked_themes=? WHERE id=1", (json.dumps(all_ids),))
                 self.conn.commit()
-                return {"ok": True, "msg": "All themes unlocked!"}
+                return {"ok": True, "msg": "All available themes unlocked!"}
             if action == "unlock_pets":
                 for p in PET_SPECIES_CATALOG:
+                    if p.get("exclusive") and not allow_kuromi:
+                        continue
                     self.conn.execute("INSERT OR IGNORE INTO unlocked_pets(species_id, unlocked_at) VALUES(?, ?)", (p["id"], now_iso))
                 self.conn.commit()
-                return {"ok": True, "msg": "All pets unlocked (Mochi, Shiro, Kuro)!"}
+                return {"ok": True, "msg": "All available pets unlocked!"}
             if action == "unlock_items":
                 for i in PET_SHOP_CATALOG:
                     self.conn.execute("INSERT OR IGNORE INTO pet_inventory(item_id, bought_at) VALUES(?, ?)", (i["id"], now_iso))
@@ -1420,6 +1487,18 @@ class GrindDatabase:
                 ).fetchall()
             ]
 
+            dev_user = settings.get("dev_user", "")
+            allow_kuromi = dev_user in ("tirtho", "adrija")
+            visible_themes = [
+                t for t in THEME_CATALOG
+                if not t.get("exclusive")
+                or t["exclusive"] == dev_user
+                or (t["exclusive"] == "kuromi" and allow_kuromi)
+            ]
+            visible_pets = [
+                p for p in PET_SPECIES_CATALOG
+                if not p.get("exclusive") or allow_kuromi
+            ]
             return {
                 "settings": settings,
                 "profile": {
@@ -1453,9 +1532,9 @@ class GrindDatabase:
                 "timeline": timeline,
                 "quests": self.get_quests(),
                 "achievements": achievements,
-                "themes": THEME_CATALOG,
+                "themes": visible_themes,
                 "textures": TEXTURE_CATALOG,
-                "pet_species_catalog": PET_SPECIES_CATALOG,
+                "pet_species_catalog": visible_pets,
                 "pet_shop": PET_SHOP_CATALOG,
                 "pet": self.get_pet_state(),
                 "rewards": rewards,

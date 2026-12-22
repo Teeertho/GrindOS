@@ -165,6 +165,43 @@
   --cat-fur: #ffc794; --cat-belly: #fff5eb; --cat-stripe: #d9822b; --cat-pink: #ffb5a7;
 }
 
+/* Signature Developer / Easter Egg Themes */
+[data-theme="tirtho_edition"] {
+  --bg: #0e0f1c; --bg2: #080912; --panel: #16182e; --header: #242747;
+  --bevel-hi: #3b4075; --bevel-lo: #0b0c17; --border: #ff4d6d; --border-dim: #463963;
+  --shadow: #04040a; --text: #ffffff; --muted: #b6b8db; --accent: #00e5ff;
+  --good: #38f274; --gold: #ffd43b; --danger: #ff4d6d; --neutral: #7779a8;
+  --chill: #c77dff; --spotify: #1ed760;
+  --cat-fur: #ffc794; --cat-belly: #fff5eb; --cat-stripe: #d9822b; --cat-pink: #ff85a2;
+}
+
+[data-theme="souryo_edition"] {
+  --bg: #0f1b17; --bg2: #08100d; --panel: #142620; --header: #1e3b31;
+  --bevel-hi: #315e4e; --bevel-lo: #0c1713; --border: #38f29e; --border-dim: #356150;
+  --shadow: #040806; --text: #f2fff7; --muted: #a7dbc0; --accent: #38f29e;
+  --good: #a3e635; --gold: #fef08a; --danger: #fb7185; --neutral: #5f8c78;
+  --chill: #67e8f9; --spotify: #38f29e;
+  --cat-fur: #ffc794; --cat-belly: #fff5eb; --cat-stripe: #d9822b; --cat-pink: #ff9ebb;
+}
+
+[data-theme="shounak_edition"] {
+  --bg: #1a120b; --bg2: #100b06; --panel: #261b11; --header: #3b2919;
+  --bevel-hi: #63452a; --bevel-lo: #140e09; --border: #ff8c42; --border-dim: #6e4c30;
+  --shadow: #080503; --text: #fff1e6; --muted: #d9b99e; --accent: #ff8c42;
+  --good: #a8dadc; --gold: #ffd166; --danger: #ef476f; --neutral: #8f7259;
+  --chill: #cdb4db; --spotify: #ffd166;
+  --cat-fur: #ffc794; --cat-belly: #fff5eb; --cat-stripe: #d9822b; --cat-pink: #ff9ebb;
+}
+
+[data-theme="kuromi_night"] {
+  --bg: #16111f; --bg2: #0d0914; --panel: #21192e; --header: #312445;
+  --bevel-hi: #553c78; --bevel-lo: #120d1a; --border: #e0aaff; --border-dim: #5b4078;
+  --shadow: #06030a; --text: #ffffff; --muted: #dfc7f5; --accent: #ff85c0;
+  --good: #b8f2e6; --gold: #ffe066; --danger: #ff5c8a; --neutral: #9077ad;
+  --chill: #e0aaff; --spotify: #b8f2e6;
+  --cat-fur: #fafbff; --cat-belly: #ffffff; --cat-stripe: #e0aaff; --cat-pink: #ff85c0;
+}
+
 [data-theme="arcade_16"] {
   --bg: #0f1629;
   --bg2: #090e1d;

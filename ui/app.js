@@ -206,9 +206,12 @@ function renderAll(d) {
         SFX.idle();
         if (settings.notifications_enabled) showToast({ kicker: "AFK ALERT", title: `Idle > ${ev.idle_limit}s — Paused`, desc: "Counting inactivity as unproductive.", kind: "idle" });
       } else if (ev.type === "pet_interact") {
-        SFX.coin();
-        const label = ev.action === "snack" ? "Yum! Snack fed!" : ev.action === "rub" ? "Happy belly rub!" : "Purrr! Petted!";
-        if (settings.notifications_enabled) showToast({ kicker: "PET", title: label, kind: "combo", duration: 1800 });
+        // Sound already played by native PetSoundBank!
+        const spNow = (d.pet && d.pet.species) || "cat";
+        const label = spNow === "kuromi"
+          ? (ev.action === "snack" ? "Kuromi idol dance! ♪" : ev.action === "rub" ? "Cheeky Kuromi wink! ✨" : "Kuromi smiles & waves! ♥")
+          : (ev.action === "snack" ? "Yum! Snack fed!" : ev.action === "rub" ? "Upside-down belly rub!" : "Purrr! Petted!");
+        if (settings.notifications_enabled) showToast({ kicker: spNow === "kuromi" ? "KUROMI" : "PET", title: label, kind: "combo", duration: 1800 });
       } else if (ev.type === "combo_up") {
         SFX.combo();
         FX.burst(window.innerWidth * 0.65, 50, 18);
@@ -452,9 +455,16 @@ function renderQuestsTab(d) {
 function renderShopTab(d) {
   const coins = d.profile.coins || 0;
   const pet = d.pet || { happiness: 80, owned_items: [], unlocked_species: ["cat"], equipped_cloth: "", equipped_toy: "", species: "cat" };
-  const nameMap = { cat: "MOCHI THE KITTEN", shiro: "SHIRO THE PUP", kuro: "KURO THE KITTEN" };
+  const nameMap = { cat: "MOCHI THE KITTEN", shiro: "SHIRO THE PUP", kuro: "KURO THE KITTEN", kuromi: "KUROMI ★ EXCLUSIVE" };
   const pName = nameMap[pet.species] || "MOCHI THE KITTEN";
-  document.getElementById("pet-shop-title").textContent = `${pName} // HAPPINESS: ${pet.happiness}% · ${pet.pets_count || 0} PETS · ${pet.snacks_count || 0} SNACKS`;
+  const isKuromi = pet.species === "kuromi";
+  document.getElementById("pet-shop-title").textContent = `${pName} // MOOD: ${pet.happiness}% · ${pet.pets_count || 0} INTERACTIONS`;
+  const btnPet = document.querySelector('[data-pet-act="pet"]');
+  const btnSnack = document.querySelector('[data-pet-act="snack"]');
+  const btnRub = document.querySelector('[data-pet-act="rub"]');
+  if (btnPet) btnPet.textContent = isKuromi ? "♥ SMILE & WAVE" : "♥ PET";
+  if (btnSnack) btnSnack.textContent = isKuromi ? "♪ CUTE DANCE" : "🍪 SNACK";
+  if (btnRub) btnRub.textContent = isKuromi ? "😉 WINK" : "✨ BELLY RUB";
 
   // Unlockable Pet Species Grid
   const unlockedSp = pet.unlocked_species || ["cat"];
@@ -551,9 +561,17 @@ function syncConfigForm(d) {
 
   // Developer Mode UI state
   const isDev = Boolean(s.dev_mode);
-  document.getElementById("dev-status-badge").textContent = isDev ? "UNLOCKED" : "LOCKED";
+  document.getElementById("dev-status-badge").textContent = isDev ? `DEV: ${(s.dev_user || "ON").toUpperCase()}` : "LOCKED";
   document.getElementById("dev-locked-view").classList.toggle("hidden", isDev);
   document.getElementById("dev-unlocked-view").classList.toggle("hidden", !isDev);
+
+  // Sync mascot dropdown dynamically so Kuromi ONLY shows for Tirtho & Adrija!
+  const spSel = document.getElementById("cfg-pet-species");
+  const spCat = d.pet_species_catalog || [];
+  if (spCat.length && spSel.options.length !== spCat.length) {
+    spSel.innerHTML = spCat.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+  }
+  spSel.value = (d.pet && d.pet.species) || s.pet_species || "cat";
 
   const monSel = document.getElementById("cfg-primary-monitor");
   const mons = (d.live && d.live.monitors) || [];
@@ -829,7 +847,7 @@ function bindEvents() {
     if (res && res.ok) {
       SFX.achievement();
       document.getElementById("dev-password-input").value = "";
-      showToast({ kicker: "DEV MODE", title: "Unlocked! Have fun testing.", kind: "achievement" });
+      showToast({ kicker: res.user === "adrija" ? "EASTER EGG!" : "DEV MODE", title: res.msg || "Unlocked!", kind: "achievement", duration: 5000 });
       poll();
     } else {
       SFX.idle();

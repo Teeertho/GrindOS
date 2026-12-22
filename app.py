@@ -483,6 +483,7 @@ class GrindEngine:
                     "is_idle": self.is_idle,
                     "combo_mult": cinfo_now["multiplier"],
                     "roam_pct": int(settings.get("pet_roam_pct", 20)),
+                    "sound_enabled": bool(settings.get("sound_enabled", True)),
                 })
 
     def toggle_work_mode(self, target: Optional[bool] = None) -> Dict[str, Any]:
@@ -573,13 +574,14 @@ class GrindAPI:
             })
         if self.popup and "active_theme" in (updates or {}):
             self.popup.set_theme(str(new_settings.get("active_theme", "pastel_pop")))
-        if self.pet and any(k in (updates or {}) for k in ("pet_enabled", "pet_species", "pet_equipped_cloth", "pet_equipped_toy", "pet_roam_pct", "active_theme")):
+        if self.pet and any(k in (updates or {}) for k in ("pet_enabled", "pet_species", "pet_equipped_cloth", "pet_equipped_toy", "pet_roam_pct", "active_theme", "sound_enabled")):
             ps = self.db.get_pet_state()
             self.pet.update({
                 "species": ps["species"],
                 "cloth": ps["equipped_cloth"],
                 "toy": ps["equipped_toy"],
                 "roam_pct": int(new_settings.get("pet_roam_pct", 20)),
+                "sound_enabled": bool(new_settings.get("sound_enabled", True)),
             })
             if "pet_enabled" in (updates or {}):
                 self.pet.set_visible(bool(new_settings.get("pet_enabled", True)))
@@ -605,7 +607,16 @@ class GrindAPI:
         return res
 
     def unlock_dev_mode(self, password: str) -> Dict[str, Any]:
-        return self.db.verify_dev_password(password)
+        res = self.db.verify_dev_password(password)
+        if res.get("ok"):
+            ps = self.db.get_pet_state()
+            if self.pet:
+                self.pet.update({"species": ps["species"], "cloth": ps["equipped_cloth"], "toy": ps["equipped_toy"]})
+            if self.popup:
+                self.popup.set_theme(str(res.get("theme", "pastel_pop")))
+                if res.get("user") == "adrija":
+                    self.popup.show("SECRET UNLOCKED!", "KUROMI MODE", "Welcome Adrija!", "achievement", "kuromi_night")
+        return res
 
     def dev_action(self, action: str) -> Dict[str, Any]:
         if action == "test_level_up":
@@ -847,6 +858,7 @@ def main():
         "cloth": ps_init["equipped_cloth"],
         "toy": ps_init["equipped_toy"],
         "roam_pct": int(settings.get("pet_roam_pct", 20)),
+        "sound_enabled": bool(settings.get("sound_enabled", True)),
     })
     pet.set_visible(bool(settings.get("pet_enabled", True)))
 
