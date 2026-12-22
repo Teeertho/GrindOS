@@ -21,7 +21,7 @@
           <span class="status-led" id="status-led"></span>
           <span class="pixel brand-name">GRIND<span class="c-accent">OS</span></span>
         </div>
-        <span class="rom-tag mono">v1.6.6</span>
+        <span class="rom-tag mono">v1.7.0</span>
       </div>
 
       <div class="hud-stats">
@@ -172,7 +172,20 @@
               <div class="clock-info">
                 <div class="clock-sub">PRODUCTIVE TIME TODAY</div>
                 <div class="hero-timer mono" id="hero-productive-clock">00:00:00</div>
+                <div class="mono c-muted" id="hero-active-total" style="font-size:11px;margin-top:2px">ACTIVE: 00:00:00</div>
                 <div class="pet-dialogue" id="pet-dialogue">Tracking Monitor 1. Ready to roll!</div>
+                <div class="pomo-strip" id="pomo-strip">
+                  <div class="pomo-top mono">
+                    <span id="pomo-phase-lbl" class="c-accent" style="font-weight:800">POMO 50:00</span>
+                    <span id="pomo-done-lbl" class="c-gold" style="font-weight:800">DONE: 0 · NEXT +288XP</span>
+                  </div>
+                  <div class="meter-frame sm"><div class="meter-fill fill-xp" id="pomo-bar" style="width:0%"></div></div>
+                  <div class="pomo-btns">
+                    <button class="arc-btn btn-mini" id="btn-pomo-toggle">PAUSE</button>
+                    <button class="arc-btn btn-mini" id="btn-pomo-reset">RESET</button>
+                    <button class="arc-btn btn-mini hidden" id="btn-pomo-skip">SKIP BRK</button>
+                  </div>
+                </div>
               </div>
             </div>
           </article>
@@ -478,6 +491,11 @@
                 <div><div class="toggle-title">Quotes on Mini HUD Widget</div><div class="toggle-desc">Multi-line wrapped quote panel inside the overlay.</div></div>
                 <input type="checkbox" id="cfg-widget-quotes" class="retro-switch" />
               </label>
+              <div class="field-group">
+                <label class="field-label">WIDGET QUOTE TEXT SCALE: <strong id="cfg-qscale-readout">100%</strong></label>
+                <input type="range" id="cfg-qscale-slider" min="60" max="220" step="10" value="100" class="retro-slider" />
+                <div class="c-muted" style="font-size:11px">Make overlay quotes smaller or extra huge (60%–220%).</div>
+              </div>
               <label class="toggle-row">
                 <div><div class="toggle-title">Spotify Track on Mini HUD</div><div class="toggle-desc">Show live playing Spotify song inside the overlay.</div></div>
                 <input type="checkbox" id="cfg-widget-spotify" class="retro-switch" />
@@ -599,6 +617,47 @@
                 <label class="color-item">PROD / GOOD<input type="color" id="clr-good" value="#2fbf8f" /></label>
                 <label class="color-item">GOLD<input type="color" id="clr-gold" value="#f4a226" /></label>
               </div>
+            </div>
+          </article>
+
+          <article class="box" style="grid-column: 1 / -1;">
+            <div class="box-title-bar">
+              <span class="pixel xs">POMODORO XP TEMPLATE</span>
+              <span class="cfg-live-val mono" id="cfg-pomo-preview">50m → +288 XP</span>
+            </div>
+            <div class="box-pad cfg-stack">
+              <div class="field-group">
+                <label class="field-label">FOCUS SPRINT DURATION (25–120 MIN): <strong id="cfg-pomo-work-readout">50 min</strong></label>
+                <input type="range" id="cfg-pomo-work-slider" min="25" max="120" step="5" value="50" class="retro-slider" />
+                <div class="preset-row" id="pomo-work-presets">
+                  <button class="arc-btn btn-mini pomo-preset" data-pmin="25">25m</button>
+                  <button class="arc-btn btn-mini pomo-preset" data-pmin="45">45m</button>
+                  <button class="arc-btn btn-mini pomo-preset" data-pmin="60">1h</button>
+                  <button class="arc-btn btn-mini pomo-preset" data-pmin="90">1.5h</button>
+                  <button class="arc-btn btn-mini pomo-preset" data-pmin="120">2h</button>
+                </div>
+              </div>
+              <div class="field-group">
+                <label class="field-label">BREAK DURATION (5–30 MIN): <strong id="cfg-pomo-brk-readout">10 min</strong></label>
+                <input type="range" id="cfg-pomo-brk-slider" min="5" max="30" step="1" value="10" class="retro-slider" />
+              </div>
+              <div class="c-muted" style="font-size:12px">Longer sprints scale XP exponentially (2×2h earns far more XP than 5×25m!). Going AFK for &gt;5 min during an active sprint triggers a penalty &amp; resets the sprint.</div>
+            </div>
+          </article>
+
+          <article class="box" style="grid-column: 1 / -1;">
+            <div class="box-title-bar">
+              <span class="pixel xs">DEBUG LOG COLLECTOR (48H AUTO-CLEAN)</span>
+              <span class="cfg-live-val mono" id="logs-count-badge">0 LOGS</span>
+            </div>
+            <div class="box-pad cfg-stack">
+              <div class="btn-row">
+                <button class="arc-btn btn-primary btn-mini" id="btn-view-logs">VIEW / REFRESH LOGS</button>
+                <button class="arc-btn btn-mini" id="btn-copy-logs">COPY ALL</button>
+                <button class="arc-btn btn-mini" id="btn-export-logs">EXPORT .TXT</button>
+                <button class="arc-btn btn-quit btn-mini" id="btn-clear-logs">CLEAR LOGS</button>
+              </div>
+              <pre class="log-viewer mono hidden" id="debug-log-viewer"></pre>
             </div>
           </article>
 

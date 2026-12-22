@@ -30,6 +30,8 @@ psapi = ctypes.windll.psapi
 
 # Explicit 64-bit safe Win32 signatures (prevents HWND/HANDLE truncation on x64 Python)
 user32.GetForegroundWindow.restype = wintypes.HWND
+user32.IsWindow.argtypes = [wintypes.HWND]
+user32.IsWindow.restype = wintypes.BOOL
 user32.IsWindowVisible.argtypes = [wintypes.HWND]
 user32.IsWindowVisible.restype = wintypes.BOOL
 user32.IsIconic.argtypes = [wintypes.HWND]
@@ -435,13 +437,203 @@ def _friendly_app_name(process_name: str, title: str = "") -> str:
 
 
 INCOGNITO_TITLE_RE = re.compile(
-    r"(\bincognito\b|\binprivate\b|\bprivate browsing\b|\btor window\b|\(private\)|\s[-—–]\s*private$)",
+    r"("
+    r"\bincognito\b"
+    r"|\binprivate\b"
+    r"|\bprivate browsing\b"
+    r"|\bprivate window\b"
+    r"|\bprivate tab\b"
+    r"|\bnew private\b"
+    r"|\btor window\b"
+    r"|\bwith tor\b"
+    r"|\(private\)"
+    r"|\[private\]"
+    r"|^\s*private\s*[-—–|]"
+    r"|[-—–|]\s*private\s*(?:[-—–|]|$)"
+    r")",
     flags=re.IGNORECASE,
 )
 
+_PRIVATE_BTN_RE = re.compile(
+    r"^(incognito|inprivate|private|private window|private mode|private tab|tor|tor window|new private window|you've gone incognito)(\s*\(\d+\)|\s*[-—].*)?$",
+    flags=re.IGNORECASE,
+)
+
+_UIA_DOCUMENT = 50030
+_UIA_BUTTON = 50000
+_UIA_IMAGE = 50006
+_UIA_MENUITEM = 50011
+_UIA_TEXT = 50020
+_UIA_GROUP = 50026
+_UIA_TITLEBAR = 50037
+
+
+class _UIAInspector:
+    """Zero-dependency pure-ctypes Windows UI Automation inspector for Chromium Incognito/Private buttons."""
+
+    def __init__(self):
+        self._ready = False
+        self._failed = False
+        self._uia = None
+        self._walker = None
+        self._tid = None
+        self._ole32 = None
+        self._oleaut32 = None
+
+    def _ensure_init(self) -> bool:
+        import threading
+        cur_tid = threading.get_ident()
+        if self._ready and self._tid == cur_tid:
+            return True
+        if self._failed and self._tid == cur_tid:
+            return False
+        self._tid = cur_tid
+        self._ready = False
+        self._failed = False
+        try:
+            import uuid
+            ole32 = ctypes.windll.ole32
+            oleaut32 = ctypes.windll.oleaut32
+
+            class GUID(ctypes.Structure):
+                _fields_ = [
+                    ("Data1", wintypes.DWORD),
+                    ("Data2", wintypes.WORD),
+                    ("Data3", wintypes.WORD),
+                    ("Data4", ctypes.c_ubyte * 8),
+                ]
+
+            def make_guid(s: str) -> GUID:
+                g = GUID()
+                ctypes.memmove(ctypes.byref(g), uuid.UUID(s).bytes_le, 16)
+                return g
+
+            ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+            ole32.CoInitializeEx.restype = ctypes.c_long
+            ole32.CoCreateInstance.argtypes = [
+                ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD,
+                ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p),
+            ]
+            ole32.CoCreateInstance.restype = ctypes.c_long
+            oleaut32.SysFreeString.argtypes = [ctypes.c_void_p]
+
+            # COINIT_MULTITHREADED (0); ignore RPC_E_CHANGED_MODE (0x80010106) if STA already set
+            ole32.CoInitializeEx(None, 0)
+            clsid = make_guid("{FF48DBA4-60EF-4201-AA87-54103EEF594E}")
+            iid = make_guid("{30CBE57D-D9D0-452A-AB13-7AC5AC4825EE}")
+            uia = ctypes.c_void_p()
+            hr = ole32.CoCreateInstance(ctypes.byref(clsid), None, 1, ctypes.byref(iid), ctypes.byref(uia))
+            if hr != 0 or not uia.value:
+                self._failed = True
+                return False
+            walker = ctypes.c_void_p()
+            hr_w = self._vcall(uia, 14, ctypes.c_long, [ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(walker))
+            if hr_w != 0 or not walker.value:
+                self._vcall(uia, 2, wintypes.ULONG, [])
+                self._failed = True
+                return False
+            self._ole32 = ole32
+            self._oleaut32 = oleaut32
+            self._uia = uia
+            self._walker = walker
+            self._ready = True
+            return True
+        except Exception:
+            self._failed = True
+            return False
+
+    @staticmethod
+    def _vcall(obj_ptr, idx, restype, argtypes, *args):
+        vtbl = ctypes.cast(obj_ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtbl[idx])(obj_ptr, *args)
+
+    def _el_name(self, el) -> str:
+        bstr = ctypes.c_void_p()
+        hr = self._vcall(el, 23, ctypes.c_long, [ctypes.POINTER(ctypes.c_void_p)], ctypes.byref(bstr))
+        if hr != 0 or not bstr.value:
+            return ""
+        try:
+            return ctypes.wstring_at(bstr.value)
+        finally:
+            self._oleaut32.SysFreeString(bstr)
+
+    def _el_type(self, el) -> int:
+        ct = ctypes.c_int(0)
+        hr = self._vcall(el, 21, ctypes.c_long, [ctypes.POINTER(ctypes.c_int)], ctypes.byref(ct))
+        return ct.value if hr == 0 else 0
+
+    def _release(self, ptr):
+        if ptr and ptr.value:
+            try:
+                self._vcall(ptr, 2, wintypes.ULONG, [])
+            except Exception:
+                pass
+
+    def is_private_browser_hwnd(self, hwnd: int, max_nodes: int = 350, max_depth: int = 10) -> bool:
+        """Inspect browser chrome (skipping webpage Document!) for Incognito/Private/InPrivate buttons or name."""
+        if not self._ensure_init():
+            return False
+        root = ctypes.c_void_p()
+        try:
+            hr = self._vcall(
+                self._uia, 6, ctypes.c_long,
+                [wintypes.HWND, ctypes.POINTER(ctypes.c_void_p)],
+                wintypes.HWND(hwnd), ctypes.byref(root),
+            )
+            if hr != 0 or not root.value:
+                return False
+
+            root_name = self._el_name(root)
+            if root_name and INCOGNITO_TITLE_RE.search(root_name):
+                self._release(root)
+                return True
+
+            # Fast shallow BFS strictly across browser UI chrome (skips webpage Document nodes!)
+            queue: List[Tuple[ctypes.c_void_p, int]] = [(root, 0)]
+            visited = 0
+            found = False
+            while queue and visited < max_nodes:
+                cur, depth = queue.pop(0)
+                visited += 1
+                try:
+                    ctype = self._el_type(cur)
+                    if depth > 0 and ctype == _UIA_DOCUMENT:
+                        continue
+                    if depth > 0 and ctype in (_UIA_BUTTON, _UIA_MENUITEM, _UIA_TEXT, _UIA_IMAGE, _UIA_TITLEBAR):
+                        nm = (self._el_name(cur) or "").strip()
+                        if nm and _PRIVATE_BTN_RE.match(nm):
+                            found = True
+                            break
+                    if depth < max_depth:
+                        child = ctypes.c_void_p()
+                        hr_c = self._vcall(
+                            self._walker, 4, ctypes.c_long,
+                            [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
+                            cur, ctypes.byref(child),
+                        )
+                        while hr_c == 0 and child.value and (visited + len(queue)) < max_nodes:
+                            queue.append((child, depth + 1))
+                            nxt = ctypes.c_void_p()
+                            hr_n = self._vcall(
+                                self._walker, 6, ctypes.c_long,
+                                [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
+                                child, ctypes.byref(nxt),
+                            )
+                            if hr_n != 0 or not nxt.value:
+                                break
+                            child = nxt
+                finally:
+                    self._release(cur)
+            for rem, _ in queue:
+                self._release(rem)
+            return found
+        except Exception:
+            self._release(root)
+            return False
+
 
 def is_incognito_window(process_name: str, title: str) -> bool:
-    """Return True if this browser window is an Incognito / InPrivate / Private tab."""
+    """Return True if this browser window title indicates an Incognito / InPrivate / Private tab."""
     low_proc = (process_name or "").lower()
     if low_proc not in BROWSER_PROCESSES:
         return False
@@ -490,6 +682,36 @@ class Win32Tracker:
         self._last_cursor_move_tick: int = kernel32.GetTickCount()
         self._proc_cache: Dict[int, str] = {}
         self.last_incognito_detected: bool = False
+        self._private_hwnds: set = set()
+        self._uia_check_cache: Dict[int, Tuple[float, bool]] = {}
+        self._uia = _UIAInspector()
+
+    def _is_private_hwnd(self, hwnd: int, low_proc: str, title: str) -> bool:
+        """
+        3-layer Incognito / Private detection for Chrome, Brave, Edge, Firefox, Opera, etc.:
+          1. Sticky HWND memory (once a window is seen as Private/Incognito, navigating to e.g.
+             'CarWale - Brave' NEVER leaks tracking for that window!)
+          2. Comprehensive title regex ('New Private Tab - Brave', '- Private -', 'Incognito', etc.)
+          3. Fast UI Automation chrome inspection (finds Chrome 'Incognito' / Brave 'Private' /
+             Edge 'InPrivate' toolbar pill button even if GrindOS started AFTER opening the site!)
+        """
+        if low_proc not in BROWSER_PROCESSES:
+            return False
+        if hwnd in self._private_hwnds:
+            return True
+        if is_incognito_window(low_proc, title):
+            self._private_hwnds.add(hwnd)
+            return True
+        import time as _time
+        now = _time.monotonic()
+        cached = self._uia_check_cache.get(hwnd)
+        if cached and (now - cached[0]) < 2.5:
+            return cached[1]
+        is_priv = self._uia.is_private_browser_hwnd(hwnd)
+        self._uia_check_cache[hwnd] = (now, is_priv)
+        if is_priv:
+            self._private_hwnds.add(hwnd)
+        return is_priv
 
     def get_monitors(self) -> List[MonitorInfo]:
         raw: List[Tuple[str, bool, int, int, int, int]] = []
@@ -631,7 +853,7 @@ class Win32Tracker:
 
             # Privacy: NEVER track Incognito / InPrivate / Private browsing windows,
             # and flag that an open private window was detected so the productivity timer pauses!
-            if not is_self and is_incognito_window(low_proc, title):
+            if not is_self and self._is_private_hwnd(ihwnd, low_proc, title):
                 incognito_found = True
                 return True
 
@@ -673,6 +895,11 @@ class Win32Tracker:
 
         cb_ref = WndEnumProc(callback)
         user32.EnumWindows(cb_ref, 0)
+        # Prune closed window handles so memory stays tiny
+        if self._private_hwnds:
+            self._private_hwnds = {h for h in self._private_hwnds if user32.IsWindow(h)}
+        if len(self._uia_check_cache) > 64:
+            self._uia_check_cache = {h: v for h, v in self._uia_check_cache.items() if user32.IsWindow(h)}
         self.last_incognito_detected = incognito_found
         return windows
 
@@ -724,12 +951,29 @@ class Win32Tracker:
         fg_window = next((w for w in windows if w.is_foreground), None)
         is_viewing_tracker = bool(fg_window and fg_window.is_self)
 
-        # Filter candidates (exclude self unless enabled + exclude blacklisted apps!)
+        # Filter candidates (exclude self unless enabled)
         bl_set = [str(x).strip().lower() for x in (blacklisted_apps or []) if str(x).strip()]
-        candidates = [
-            w for w in windows
-            if (track_self or not w.is_self) and not self._is_blacklisted(w, bl_set)
-        ]
+        non_self = [w for w in windows if (track_self or not w.is_self)]
+
+        # Check if a BLACKLISTED app is currently ON TOP of the tracked screen!
+        # If so, STOP the productivity timer completely instead of falling through.
+        blacklist_paused = False
+        blacklisted_app_name = ""
+        if bl_set and non_self:
+            if monitor_mode == "primary_only":
+                raw_primary = [w for w in non_self if w.monitor_device == target_mon.device]
+                if raw_primary:
+                    top_primary = next((w for w in raw_primary if w.is_foreground), raw_primary[0])
+                    if self._is_blacklisted(top_primary, bl_set):
+                        blacklist_paused = True
+                        blacklisted_app_name = top_primary.app_name
+            else:
+                top_fg = next((w for w in non_self if w.is_foreground), non_self[0])
+                if self._is_blacklisted(top_fg, bl_set):
+                    blacklist_paused = True
+                    blacklisted_app_name = top_fg.app_name
+
+        candidates = [w for w in non_self if not self._is_blacklisted(w, bl_set)]
 
         primary_windows = [w for w in candidates if w.monitor_device == target_mon.device]
         other_windows = [w for w in candidates if w.monitor_device != target_mon.device]
@@ -737,8 +981,8 @@ class Win32Tracker:
         tracked: Optional[WindowInfo] = None
         secondary_focus: Optional[WindowInfo] = None
 
-        if incognito_active:
-            # Stop tracking completely while any visible Incognito/Private window is open
+        if incognito_active or blacklist_paused:
+            # Stop tracking completely while an Incognito/Private window or main-screen Blacklisted app is open!
             tracked = None
             secondary_focus = None
         elif monitor_mode == "primary_only":
@@ -792,6 +1036,8 @@ class Win32Tracker:
             ),
             "is_viewing_tracker": is_viewing_tracker,
             "incognito_active": incognito_active,
+            "blacklist_paused": blacklist_paused,
+            "blacklisted_app_name": blacklisted_app_name,
             "radar_windows": radar_windows,
             "monitor_mode": monitor_mode,
         }

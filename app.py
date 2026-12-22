@@ -26,6 +26,7 @@ EXPORT_DIR = (
 sys.path.insert(0, str(BASE_DIR))
 
 from database import GrindDatabase, combo_info, level_progress
+from logger import GrindLogger
 from overlays import MiniHudWidget, TrophyPopup
 from pet_overlay import PetOverlay
 from quotes import QuoteManager
@@ -100,12 +101,13 @@ class SessionStats:
 class GrindEngine:
     """Coordinates background Win32 polling, idle threshold logic, and DB persistence."""
 
-    def __init__(self, db: GrindDatabase, tracker: Win32Tracker, widget: Optional[MiniHudWidget] = None, popup: Optional[TrophyPopup] = None, quotes: Optional[QuoteManager] = None, pet: Optional[PetOverlay] = None):
+    def __init__(self, db: GrindDatabase, tracker: Win32Tracker, widget: Optional[MiniHudWidget] = None, popup: Optional[TrophyPopup] = None, quotes: Optional[QuoteManager] = None, pet: Optional[PetOverlay] = None, logger: Optional[GrindLogger] = None):
         self.db = db
         self.tracker = tracker
         self.widget = widget
         self.popup = popup
         self.pet = pet
+        self.logger = logger or GrindLogger()
         self.quotes = quotes or QuoteManager(EXPORT_DIR / "quotes_cache.json")
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
@@ -124,10 +126,23 @@ class GrindEngine:
         self._quote_idx: int = 0
         self._last_quote_swap: float = time.monotonic()
         self._spotify_cache: Dict[str, Any] = {"running": False, "playing": False, "artist": "", "title": "", "display": ""}
+        self._last_logged_state: str = ""
+        self._last_logged_app: str = ""
+        self._last_incognito_flag: bool = False
+        self._last_blacklist_flag: bool = False
+        # Customizable Pomodoro state machine
+        pomo_w = max(25, min(120, int(settings.get("pomo_work_min", 50)))) * 60
+        self.pomo_phase: str = "work"  # 'work' | 'break'
+        self.pomo_running: bool = self.work_mode
+        self.pomo_total_sec: float = float(pomo_w)
+        self.pomo_remaining_sec: float = float(pomo_w)
+        self.pomo_idle_sec: float = 0.0
+        self.pomo_penalty_applied: bool = False
         self.session = SessionStats()
 
         self._live_state: Dict[str, Any] = {}
         self._events: List[Dict[str, Any]] = []
+        self.logger.log("SESSION", f"GrindOS engine initialized (work_mode={self.work_mode}, pomo={pomo_w // 60}m)")
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -156,6 +171,60 @@ class GrindEngine:
             self._events.clear()
             return evs
 
+    def get_pomo_live(self) -> Dict[str, Any]:
+        stats = self.db.get_pomodoro_stats_today()
+        return {
+            **stats,
+            "phase": self.pomo_phase,
+            "running": self.pomo_running,
+            "remaining_sec": int(max(0, round(self.pomo_remaining_sec))),
+            "total_sec": int(max(1, round(self.pomo_total_sec))),
+            "afk_sec": int(max(0, round(self.pomo_idle_sec))),
+        }
+
+    def sync_pomo_settings(self, settings: Dict[str, Any]) -> None:
+        with self._lock:
+            target = max(5, min(30, int(settings.get("pomo_break_min", 10)))) * 60 if self.pomo_phase == "break" else max(25, min(120, int(settings.get("pomo_work_min", 50)))) * 60
+            if int(self.pomo_total_sec) != target:
+                self.pomo_total_sec = float(target)
+                self.pomo_remaining_sec = float(target)
+                self.pomo_idle_sec = 0.0
+                self.pomo_penalty_applied = False
+                self.logger.log("POMO", f"Updated {self.pomo_phase} duration to {target // 60}m")
+
+    def pomo_control(self, action: str) -> Dict[str, Any]:
+        settings = self.db.get_settings()
+        work_s = max(25, min(120, int(settings.get("pomo_work_min", 50)))) * 60
+        brk_s = max(5, min(30, int(settings.get("pomo_break_min", 10)))) * 60
+        with self._lock:
+            if action == "toggle":
+                self.pomo_running = not self.pomo_running
+            elif action == "start":
+                self.pomo_running = True
+            elif action == "pause":
+                self.pomo_running = False
+            elif action == "reset":
+                self.pomo_phase = "work"
+                self.pomo_total_sec = float(work_s)
+                self.pomo_remaining_sec = float(work_s)
+                self.pomo_idle_sec = 0.0
+                self.pomo_penalty_applied = False
+                self.pomo_running = self.work_mode
+            elif action == "skip_break":
+                self.pomo_phase = "work"
+                self.pomo_total_sec = float(work_s)
+                self.pomo_remaining_sec = float(work_s)
+                self.pomo_idle_sec = 0.0
+                self.pomo_penalty_applied = False
+                self.pomo_running = True
+            self.logger.log("POMO", f"Action={action} phase={self.pomo_phase} running={self.pomo_running} rem={int(self.pomo_remaining_sec)}s")
+            return self.get_pomo_live()
+
+    def _fire_popup(self, kicker: str, title: str, subtitle: str = "", kind: str = "achievement", size: str = "full", theme: str = ""):
+        if self.popup and self.db.get_settings().get("desktop_popups", True):
+            th = theme or str(self.db.get_settings().get("active_theme", "pastel_pop"))
+            self.popup.show(kicker=kicker, title=title, subtitle=subtitle, kind=kind, theme=th, size=size)
+
     def _loop(self):
         last_t = time.monotonic()
         # Run one immediate tick so UI starts populated
@@ -178,6 +247,7 @@ class GrindEngine:
                         lf.write(f"\n[{dt.datetime.now().isoformat()}] TICK ERROR:\n{err_txt}")
                 except Exception:
                     pass
+                self.logger.log("TICK", f"Error: {exc}", level="ERROR")
                 with self._lock:
                     self._live_state["error"] = str(exc)
 
@@ -218,9 +288,27 @@ class GrindEngine:
         )
         idle_sec = float(snap["idle_seconds"])
         incognito_paused = bool(snap.get("incognito_active"))
+        blacklist_paused = bool(snap.get("blacklist_paused"))
+        blacklisted_app_name = str(snap.get("blacklisted_app_name", ""))
         tracked_win = snap["tracked_window"]
 
-        # Classify tracked app on Monitor 1 (never store anything for Incognito!)
+        # Log privacy / blacklist state transitions (ZERO private URL/title leaked!)
+        if incognito_paused != self._last_incognito_flag:
+            self._last_incognito_flag = incognito_paused
+            if incognito_paused:
+                self.logger.log("PRIVATE", "Incognito / Private window detected — timer paused")
+                self._fire_popup("PRIVACY PAUSE", "Private window open — timer paused", "", "private", "compact", settings.get("active_theme", "pastel_pop"))
+            else:
+                self.logger.log("PRIVATE", "Private window closed — tracking resumed")
+        if blacklist_paused != self._last_blacklist_flag:
+            self._last_blacklist_flag = blacklist_paused
+            if blacklist_paused:
+                self.logger.log("BLACKLIST", f"Blacklisted app on main screen ({blacklisted_app_name}) — timer paused")
+                self._fire_popup("BLACKLISTED", f"{blacklisted_app_name} — timer paused", "", "blacklist", "compact", settings.get("active_theme", "pastel_pop"))
+            else:
+                self.logger.log("BLACKLIST", "Blacklisted app closed/hidden — tracking resumed")
+
+        # Classify tracked app on Monitor 1 (never store anything for Incognito or Blacklisted!)
         if incognito_paused:
             app_key = "__private__"
             app_name = "Private Window (Paused)"
@@ -228,6 +316,13 @@ class GrindEngine:
             site_label = ""
             mon_label = snap["target_monitor"]["label"]
             cat = "neutral"
+        elif blacklist_paused:
+            app_key = "__blacklist__"
+            app_name = f"{blacklisted_app_name or 'Blacklisted'} (Paused)"
+            proc_name = ""
+            site_label = ""
+            mon_label = snap["target_monitor"]["label"]
+            cat = "unproductive"
         elif tracked_win:
             app_key = tracked_win["display_key"]
             app_name = tracked_win["display_name"]
@@ -276,8 +371,13 @@ class GrindEngine:
                     )
             elif incognito_paused:
                 # Privacy pause: stop productivity timer completely while an Incognito/Private window is open!
-                # Zero time, zero XP, zero gold, and zero tab info stored in DB.
                 state = "paused"
+                self.is_idle = False
+                self._idle_retro_applied = False
+                self._active_buffer.clear()
+            elif blacklist_paused:
+                # Blacklist pause: stop productivity timer completely while a blacklisted app is on top!
+                state = "blacklisted"
                 self.is_idle = False
                 self._idle_retro_applied = False
                 self._active_buffer.clear()
@@ -360,6 +460,12 @@ class GrindEngine:
                             "combo_up",
                             {"multiplier": cinfo["multiplier"], "label": cinfo["label"]},
                         )
+                        self._fire_popup(
+                            "COMBO BOOST!",
+                            f"{cinfo['multiplier']}x XP · {cinfo['label']}",
+                            "", "combo", "compact", settings.get("active_theme", "pastel_pop"),
+                        )
+                        self.logger.log("COMBO", f"Reached {cinfo['multiplier']}x ({cinfo['label']})")
                     self.last_combo_mult = cinfo["multiplier"]
 
                     if dt_sec > 0.05:
@@ -424,16 +530,106 @@ class GrindEngine:
                         "category": cat,
                     }
 
+            # Customizable Pomodoro Countdown + AFK > 5 min Penalty!
+            pomo_work_min = max(25, min(120, int(settings.get("pomo_work_min", 50))))
+            pomo_break_min = max(5, min(30, int(settings.get("pomo_break_min", 10))))
+            pomo_pen_sec = max(60, int(settings.get("pomo_afk_penalty_min", 5)) * 60)
+            if self.pomo_running and dt_sec > 0.05 and self.work_mode and not incognito_paused and not blacklist_paused:
+                if self.pomo_phase == "work":
+                    if self.is_idle:
+                        self.pomo_idle_sec += dt_sec
+                        if self.pomo_idle_sec >= pomo_pen_sec and not self.pomo_penalty_applied:
+                            self.pomo_penalty_applied = True
+                            pen = self.db.apply_pomodoro_afk_penalty(pomo_work_min, self.pomo_idle_sec)
+                            self.logger.log(
+                                "POMO",
+                                f"AFK penalty after {int(self.pomo_idle_sec)}s away: -{pen['xp_penalty']} XP, -{pen['gold_penalty']} G",
+                                level="WARN",
+                            )
+                            self._push_event("pomodoro_penalty", pen)
+                            self._fire_popup(
+                                "POMODORO AFK PENALTY!",
+                                f"-{pen['xp_penalty']} XP  •  -{pen['gold_penalty']} GOLD",
+                                f"Idle > {pomo_pen_sec // 60}m — Sprint reset!",
+                                "penalty", "full", settings.get("active_theme", "pastel_pop"),
+                            )
+                            self.pomo_total_sec = float(pomo_work_min * 60)
+                            self.pomo_remaining_sec = float(pomo_work_min * 60)
+                            self.pomo_idle_sec = 0.0
+                            self.pomo_penalty_applied = False
+                    else:
+                        self.pomo_idle_sec = 0.0
+                        self.pomo_penalty_applied = False
+                        if cat == "productive":
+                            self.pomo_remaining_sec = max(0.0, self.pomo_remaining_sec - dt_sec)
+                            if self.pomo_remaining_sec <= 0.0:
+                                rew = self.db.complete_pomodoro(pomo_work_min, pomo_break_min)
+                                self.logger.log(
+                                    "POMO",
+                                    f"Completed {pomo_work_min}m Pomodoro (#{rew['completed_today']}): +{rew['xp']} XP, +{rew['coins']} G ({rew['chain_mult']}x chain)",
+                                )
+                                self._push_event("pomodoro_complete", rew)
+                                self._fire_popup(
+                                    f"POMODORO #{rew['completed_today']} COMPLETE!",
+                                    f"+{rew['xp']} XP  •  +{rew['coins']} GOLD",
+                                    f"{pomo_work_min}m sprint · {rew['chain_mult']}x chain bonus!",
+                                    "pomodoro", "full", settings.get("active_theme", "pastel_pop"),
+                                )
+                                for ach in rew.get("new_achievements", []):
+                                    self._push_event("achievement", {"achievement": ach})
+                                    self._fire_popup(
+                                        f"ACHIEVEMENT · {ach['rarity']}",
+                                        ach["name"],
+                                        f"+{ach['xp']} XP  •  +{ach['coins']} GOLD",
+                                        "achievement", "full", settings.get("active_theme", "pastel_pop"),
+                                    )
+                                cur_lvl = self.db.get_hud_quick_stats()["level"]
+                                if cur_lvl > self.last_level:
+                                    self.last_level = cur_lvl
+                                    self._push_event("level_up", {"level": cur_lvl})
+                                    self._fire_popup(
+                                        "LEVEL UP!",
+                                        f"NOW LEVEL {cur_lvl}",
+                                        "Keep chaining Pomodoros!",
+                                        "level_up", "full", settings.get("active_theme", "pastel_pop"),
+                                    )
+                                # Switch cleanly to break phase!
+                                self.pomo_phase = "break"
+                                self.pomo_total_sec = float(pomo_break_min * 60)
+                                self.pomo_remaining_sec = float(pomo_break_min * 60)
+                else:
+                    self.pomo_remaining_sec = max(0.0, self.pomo_remaining_sec - dt_sec)
+                    if self.pomo_remaining_sec <= 0.0:
+                        self.logger.log("POMO", f"Break ({pomo_break_min}m) finished — next sprint ready!")
+                        self._fire_popup(
+                            "BREAK COMPLETE!",
+                            f"Next {pomo_work_min}m sprint ready",
+                            "", "boost", "compact", settings.get("active_theme", "pastel_pop"),
+                        )
+                        self.pomo_phase = "work"
+                        self.pomo_total_sec = float(pomo_work_min * 60)
+                        self.pomo_remaining_sec = float(pomo_work_min * 60)
+
+            pomo_live = self.get_pomo_live()
+            if state != self._last_logged_state or app_name != self._last_logged_app:
+                if state not in ("paused", "blacklisted") and app_name != self._last_logged_app:
+                    self.logger.log("TRACK", f"{state.upper()} | {mon_label} | {app_name} [{cat}]")
+                self._last_logged_state = state
+                self._last_logged_app = app_name
+
             cinfo_now = combo_info(self.focus_streak_sec)
             quote_now = self._current_quote_locked()
             self._live_state = {
                 "work_mode": self.work_mode,
-                "state": state,  # 'active' | 'idle' | 'chill'
+                "state": state,  # 'active' | 'idle' | 'chill' | 'paused' | 'blacklisted'
                 "idle_seconds": round(idle_sec, 1),
                 "idle_limit": int(idle_limit),
                 "idle_pct": round(min(100.0, (idle_sec / idle_limit) * 100.0), 1) if self.work_mode else 0.0,
                 "is_idle": self.is_idle,
                 "incognito_paused": incognito_paused,
+                "blacklist_paused": blacklist_paused,
+                "blacklisted_app_name": blacklisted_app_name,
+                "pomodoro": pomo_live,
                 "xp_tick": round(xp_gain, 2),
                 "combo": cinfo_now,
                 "quote": quote_now,
@@ -471,18 +667,30 @@ class GrindEngine:
                 qs = self.db.get_hud_quick_stats()
                 self.widget.update({
                     "theme": settings.get("active_theme", "arcade_16"),
-                    "mode": "work" if (self.work_mode and not incognito_paused) else "chill",
-                    "app_name": "PRIVATE · PAUSED" if incognito_paused else app_name,
+                    "mode": (
+                        "chill" if not self.work_mode
+                        else "private" if incognito_paused
+                        else "blacklist" if blacklist_paused
+                        else "work"
+                    ),
+                    "app_name": (
+                        "PRIVATE · PAUSED" if incognito_paused
+                        else f"{blacklisted_app_name or 'BLOCKED'} · PAUSED" if blacklist_paused
+                        else app_name
+                    ),
                     "category": cat,
                     "productive_sec": qs["productive_sec"],
-                    "idle_seconds": idle_sec,
-                    "idle_limit": int(idle_limit),
                     "is_idle": self.is_idle,
                     "level": qs["level"],
-                    "xp_progress": qs["progress"],
                     "combo_mult": cinfo_now["multiplier"],
                     "monitor_label": mon_label,
+                    "pomo_completed": pomo_live["completed_today"],
+                    "pomo_phase": pomo_live["phase"],
+                    "pomo_running": pomo_live["running"],
+                    "pomo_remaining_sec": pomo_live["remaining_sec"],
+                    "pomo_total_sec": pomo_live["total_sec"],
                     "show_quote": bool(settings.get("widget_quotes", True)),
+                    "quote_scale": int(settings.get("widget_quote_scale", 100)),
                     "show_cat": bool(settings.get("widget_cat", True)) and not bool(settings.get("pet_enabled", True)),
                     "show_spotify": bool(settings.get("widget_spotify", True)),
                     "quote": quote_now["text"],
@@ -581,15 +789,22 @@ class GrindAPI:
 
     def update_settings(self, updates: Dict[str, Any]) -> Dict[str, Any]:
         new_settings = self.db.update_settings(updates or {})
+        if any(k in (updates or {}) for k in ("pomo_work_min", "pomo_break_min")):
+            self.engine.sync_pomo_settings(new_settings)
         if self.widget and "widget_enabled" in (updates or {}):
             self.widget.set_visible(bool(new_settings.get("widget_enabled")))
-        if self.widget and self.widget.is_visible() and any(k in (updates or {}) for k in ("widget_quotes", "widget_cat", "widget_spotify", "active_theme", "idle_threshold_sec", "pet_enabled")):
+        if self.widget and self.widget.is_visible() and any(k in (updates or {}) for k in ("widget_quotes", "widget_quote_scale", "widget_cat", "widget_spotify", "active_theme", "idle_threshold_sec", "pet_enabled", "pomo_work_min", "pomo_break_min")):
+            pl = self.engine.get_pomo_live()
             self.widget.update({
                 "show_quote": bool(new_settings.get("widget_quotes", True)),
+                "quote_scale": int(new_settings.get("widget_quote_scale", 100)),
                 "show_cat": bool(new_settings.get("widget_cat", True)) and not bool(new_settings.get("pet_enabled", True)),
                 "show_spotify": bool(new_settings.get("widget_spotify", True)),
                 "theme": new_settings.get("active_theme", "pastel_pop"),
-                "idle_limit": int(new_settings.get("idle_threshold_sec", 10)),
+                "pomo_completed": pl["completed_today"],
+                "pomo_phase": pl["phase"],
+                "pomo_remaining_sec": pl["remaining_sec"],
+                "pomo_total_sec": pl["total_sec"],
             })
         if self.popup and "active_theme" in (updates or {}):
             self.popup.set_theme(str(new_settings.get("active_theme", "pastel_pop")))
@@ -695,20 +910,24 @@ class GrindAPI:
                 live = self.engine.get_live_state()
                 qs = self.db.get_hud_quick_stats()
                 s = self.db.get_settings()
+                pl = self.engine.get_pomo_live()
                 self.widget.update({
                     "theme": s.get("active_theme", "arcade_16"),
                     "mode": "work" if self.engine.work_mode else "chill",
                     "app_name": live.get("tracked", {}).get("app_name", "SCANNING..."),
                     "category": live.get("tracked", {}).get("category", "neutral"),
                     "productive_sec": qs["productive_sec"],
-                    "idle_seconds": live.get("idle_seconds", 0.0),
-                    "idle_limit": s.get("idle_threshold_sec", 10),
                     "is_idle": live.get("is_idle", False),
                     "level": qs["level"],
-                    "xp_progress": qs["progress"],
                     "combo_mult": live.get("combo", {}).get("multiplier", 1.0),
                     "monitor_label": live.get("tracked", {}).get("monitor_label", "MON 1"),
+                    "pomo_completed": pl["completed_today"],
+                    "pomo_phase": pl["phase"],
+                    "pomo_running": pl["running"],
+                    "pomo_remaining_sec": pl["remaining_sec"],
+                    "pomo_total_sec": pl["total_sec"],
                     "show_quote": bool(s.get("widget_quotes", True)),
+                    "quote_scale": int(s.get("widget_quote_scale", 100)),
                     "show_cat": bool(s.get("widget_cat", True)) and not bool(s.get("pet_enabled", True)),
                     "show_spotify": bool(s.get("widget_spotify", True)),
                     "quote": live.get("quote", {}).get("text", ""),
@@ -728,6 +947,25 @@ class GrindAPI:
 
     def next_quote(self) -> Dict[str, str]:
         return self.engine.next_quote()
+
+    def pomo_control(self, action: str) -> Dict[str, Any]:
+        return {"ok": True, "pomodoro": self.engine.pomo_control(action)}
+
+    def get_logs(self) -> Dict[str, Any]:
+        return {
+            "ok": True,
+            "count": self.engine.logger.count(),
+            "text": self.engine.logger.get_text(limit=600),
+        }
+
+    def clear_logs(self) -> Dict[str, Any]:
+        self.engine.logger.clear()
+        self.engine.logger.log("SESSION", "Logs cleared by user")
+        return {"ok": True, "count": self.engine.logger.count()}
+
+    def export_logs(self) -> Dict[str, Any]:
+        p = self.engine.logger.export_txt(EXPORT_DIR)
+        return {"ok": True, "path": str(p)}
 
     def test_popup(self) -> Dict[str, Any]:
         if self.popup:
@@ -751,6 +989,12 @@ class GrindAPI:
     def claim_quest(self, quest_id: str) -> Dict[str, Any]:
         res = self.db.claim_quest(quest_id)
         if res.get("ok"):
+            self.engine.logger.log("QUEST", f"Claimed quest {quest_id}: +{res.get('xp', 0)} XP, +{res.get('coins', 0)} G")
+            self.engine._fire_popup(
+                "QUEST BONUS!",
+                f"+{res.get('xp', 0)} XP  •  +{res.get('coins', 0)} GOLD",
+                "", "bonus", "compact",
+            )
             settings = self.db.get_settings()
             for ach in res.get("new_achievements", []):
                 self.engine._push_event("achievement", {"achievement": ach})
@@ -765,7 +1009,11 @@ class GrindAPI:
         return res
 
     def redeem_reward(self, reward_id: str) -> Dict[str, Any]:
-        return self.db.redeem_reward(reward_id)
+        res = self.db.redeem_reward(reward_id)
+        if res.get("ok"):
+            self.engine.logger.log("SHOP", f"Redeemed reward: {res.get('name')} (-{res.get('cost')} G)")
+            self.engine._fire_popup("POWERUP REDEEMED", str(res.get("name", "")), "", "powerup", "compact")
+        return res
 
     def add_custom_reward(self, name: str, description: str, cost: int, icon: str = "gift") -> Dict[str, Any]:
         return self.db.add_custom_reward(name, description, cost, icon)
@@ -833,6 +1081,8 @@ def main():
             pass
 
     db = GrindDatabase()
+    logger = GrindLogger()
+    logger.log("SESSION", "=== GrindOS v1.7.0 Started ===")
     settings = db.get_settings()
     tracker = Win32Tracker(self_title_marker="GrindOS")
     window_ref: Dict[str, Any] = {}
@@ -900,10 +1150,11 @@ def main():
     if settings.get("fetch_online_quotes", True):
         quotes_mgr.fetch_online_async()
 
-    engine = GrindEngine(db, tracker, widget=widget, popup=popup, quotes=quotes_mgr, pet=pet)
+    engine = GrindEngine(db, tracker, widget=widget, popup=popup, quotes=quotes_mgr, pet=pet, logger=logger)
 
     def full_quit():
         lifecycle["force_quit"] = True
+        logger.log("SESSION", "=== GrindOS Session Ended ===")
         if engine.work_mode:
             summary = engine.session.to_summary()
             if summary["productive_sec"] + summary["idle_sec"] + summary["unproductive_sec"] >= 5:

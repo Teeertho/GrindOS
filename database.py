@@ -100,6 +100,10 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "desktop_popups": True,            # Always-on-top top-of-screen Achievement / Level Up popup
     "widget_enabled": False,           # Toggleable always-on-top Mini HUD overlay
     "widget_quotes": True,             # Show rotating motivational quote bar inside Mini HUD overlay
+    "widget_quote_scale": 100,         # Quote text scale inside Mini HUD widget (60..220%)
+    "pomo_work_min": 50,               # Customizable Pomodoro work duration (25..120 min)
+    "pomo_break_min": 10,              # Customizable Pomodoro break duration (5..30 min)
+    "pomo_afk_penalty_min": 5,         # AFK penalty threshold inside active Pomodoro (minutes)
     "widget_cat": False,               # Legacy mini-cat inside HUD (now separate roaming pet!)
     "widget_spotify": True,            # Show live Spotify / SpotiFast track inside Mini HUD overlay
     "widget_x": None,                  # Saved Mini HUD X position
@@ -516,6 +520,16 @@ class GrindDatabase:
                     snacks_count INTEGER NOT NULL DEFAULT 0,
                     rubs_count INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS pomodoros (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    date TEXT NOT NULL,
+                    work_min INTEGER NOT NULL,
+                    break_min INTEGER NOT NULL,
+                    xp_awarded REAL NOT NULL DEFAULT 0,
+                    coins_awarded REAL NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL DEFAULT 'completed',
+                    ended_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS sessions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     started_at TEXT NOT NULL,
@@ -665,7 +679,27 @@ class GrindDatabase:
                 elif k == "widget_w":
                     v = max(280, min(720, int(v or 390)))
                 elif k == "widget_h":
-                    v = max(145, min(460, int(v or 212)))
+                    v = max(145, min(560, int(v or 230)))
+                elif k == "widget_quote_scale":
+                    try:
+                        v = max(60, min(220, int(round(float(v)))))
+                    except Exception:
+                        v = 100
+                elif k == "pomo_work_min":
+                    try:
+                        v = max(25, min(120, int(round(float(v)))))
+                    except Exception:
+                        v = 50
+                elif k == "pomo_break_min":
+                    try:
+                        v = max(5, min(30, int(round(float(v)))))
+                    except Exception:
+                        v = 10
+                elif k == "pomo_afk_penalty_min":
+                    try:
+                        v = max(1, min(30, int(round(float(v)))))
+                    except Exception:
+                        v = 5
                 elif k == "blacklisted_apps":
                     if isinstance(v, str):
                         parts = [x.strip().lower() for x in v.replace(";", ",").split(",")]
@@ -895,8 +929,9 @@ class GrindDatabase:
                 )
 
                 if category == "productive":
-                    xp_gain = dt_sec * 0.35 * combo_mult
-                    coin_gain = xp_gain / 22.0
+                    # Gentle passive tick; main XP comes from completing customizable Pomodoros!
+                    xp_gain = dt_sec * 0.04 * combo_mult
+                    coin_gain = xp_gain / 20.0
                     self.conn.execute(
                         "UPDATE daily_stats SET productive_sec = productive_sec + ?, xp_earned = xp_earned + ?, coins_earned = coins_earned + ?, best_combo_sec = MAX(best_combo_sec, ?) WHERE date=?",
                         (dt_sec, xp_gain, coin_gain, focus_streak_sec, t),
@@ -957,6 +992,101 @@ class GrindDatabase:
             "coin_gain": coin_gain,
             "new_achievements": newly_unlocked,
         }
+
+    # ---------------- Pomodoro XP Engine ----------------
+
+    @staticmethod
+    def calc_pomo_reward(work_min: int, completed_today: int = 0) -> Tuple[int, int, float]:
+        """Non-linear difficulty-scaled Pomodoro reward.
+        2×120m (2h) yields far more XP than 5×25m because sustained deep work is exponentially harder!
+        """
+        m = max(25, min(120, int(work_min)))
+        base_xp = 90.0 * ((m / 25.0) ** 1.68)
+        base_gold = 18.0 * ((m / 25.0) ** 1.55)
+        chain_mult = 1.0 + min(0.90, max(0, int(completed_today)) * 0.15)
+        return int(round(base_xp * chain_mult)), int(round(base_gold * chain_mult)), round(chain_mult, 2)
+
+    def get_pomodoro_stats_today(self) -> Dict[str, Any]:
+        t = today_str()
+        with self._lock:
+            s = self.get_settings()
+            work_min = int(s.get("pomo_work_min", 50))
+            break_min = int(s.get("pomo_break_min", 10))
+            rows = self.conn.execute(
+                "SELECT status, xp_awarded, coins_awarded FROM pomodoros WHERE date=?",
+                (t,),
+            ).fetchall()
+            completed = sum(1 for r in rows if r["status"] == "completed")
+            penalties = sum(1 for r in rows if r["status"] == "penalty")
+            pomo_xp = sum(float(r["xp_awarded"]) for r in rows)
+            next_xp, next_gold, chain_mult = self.calc_pomo_reward(work_min, completed)
+            return {
+                "completed_today": completed,
+                "penalties_today": penalties,
+                "xp_today": round(pomo_xp, 1),
+                "work_min": work_min,
+                "break_min": break_min,
+                "afk_penalty_min": int(s.get("pomo_afk_penalty_min", 5)),
+                "next_xp": next_xp,
+                "next_gold": next_gold,
+                "chain_mult": chain_mult,
+            }
+
+    def complete_pomodoro(self, work_min: int, break_min: int) -> Dict[str, Any]:
+        t = today_str()
+        now_iso = dt.datetime.now().isoformat(timespec="seconds")
+        with self._lock:
+            self._ensure_daily_row(t)
+            done = self.conn.execute(
+                "SELECT COUNT(*) FROM pomodoros WHERE date=? AND status='completed'", (t,)
+            ).fetchone()[0]
+            xp_add, gold_add, chain_mult = self.calc_pomo_reward(work_min, int(done))
+            self.conn.execute(
+                "INSERT INTO pomodoros(date, work_min, break_min, xp_awarded, coins_awarded, status, ended_at) VALUES(?,?,?,?,?,?,?)",
+                (t, int(work_min), int(break_min), xp_add, gold_add, "completed", now_iso),
+            )
+            self.conn.execute(
+                "UPDATE profile SET xp = xp + ?, coins = coins + ? WHERE id=1",
+                (xp_add, gold_add),
+            )
+            self.conn.execute(
+                "UPDATE daily_stats SET xp_earned = xp_earned + ?, coins_earned = coins_earned + ? WHERE date=?",
+                (xp_add, gold_add, t),
+            )
+            newly = self._check_achievements_locked()
+            self.conn.commit()
+            return {
+                "xp": xp_add,
+                "coins": gold_add,
+                "chain_mult": chain_mult,
+                "completed_today": int(done) + 1,
+                "work_min": int(work_min),
+                "new_achievements": newly,
+            }
+
+    def apply_pomodoro_afk_penalty(self, work_min: int, afk_sec: float) -> Dict[str, Any]:
+        t = today_str()
+        now_iso = dt.datetime.now().isoformat(timespec="seconds")
+        with self._lock:
+            self._ensure_daily_row(t)
+            base_xp, _, _ = self.calc_pomo_reward(work_min, 0)
+            prof = self.conn.execute("SELECT xp, coins FROM profile WHERE id=1").fetchone()
+            xp_pen = min(int(prof["xp"] or 0), max(15, int(round(base_xp * 0.25))))
+            gold_pen = min(int(prof["coins"] or 0), 10)
+            self.conn.execute(
+                "UPDATE profile SET xp = MAX(0, xp - ?), coins = MAX(0, coins - ?) WHERE id=1",
+                (xp_pen, gold_pen),
+            )
+            self.conn.execute(
+                "UPDATE daily_stats SET xp_earned = MAX(0, xp_earned - ?), coins_earned = MAX(0, coins_earned - ?) WHERE date=?",
+                (xp_pen, gold_pen, t),
+            )
+            self.conn.execute(
+                "INSERT INTO pomodoros(date, work_min, break_min, xp_awarded, coins_awarded, status, ended_at) VALUES(?,?,?,?,?,?,?)",
+                (t, int(work_min), 0, -xp_pen, -gold_pen, "penalty", now_iso),
+            )
+            self.conn.commit()
+            return {"xp_penalty": xp_pen, "gold_penalty": gold_pen, "afk_sec": int(afk_sec)}
 
     def reclassify_retroactive_idle(
         self, app_key: str, category: str, seconds: float, monitor_label: str
@@ -1417,18 +1547,23 @@ class GrindDatabase:
         return level_progress(xp)["level"]
 
     def get_hud_quick_stats(self) -> Dict[str, Any]:
-        """Ultra-lightweight 2-query lookup for the background loop & Mini HUD Widget."""
+        """Ultra-lightweight lookup for the background loop & Mini HUD Widget."""
         t = today_str()
         with self._lock:
             prof = self.conn.execute("SELECT xp, coins FROM profile WHERE id=1").fetchone()
             day = self.conn.execute("SELECT productive_sec FROM daily_stats WHERE date=?", (t,)).fetchone()
+            u_prod = self.conn.execute(
+                "SELECT COALESCE(SUM(seconds), 0) FROM usage_daily WHERE date=? AND app_key != '__idle__' AND category='productive'",
+                (t,),
+            ).fetchone()
         lvl = level_progress(int(prof["xp"]) if prof else 0)
+        prod_s = max(float(day["productive_sec"]) if day else 0.0, float(u_prod[0] or 0.0))
         return {
             "level": lvl["level"],
             "rank": lvl["rank"],
             "progress": lvl["progress"],
             "coins": int(prof["coins"]) if prof else 0,
-            "productive_sec": float(day["productive_sec"]) if day else 0.0,
+            "productive_sec": prod_s,
         }
 
     def check_achievements_now(self) -> List[Dict[str, Any]]:
@@ -1472,7 +1607,11 @@ class GrindDatabase:
 
             self._ensure_daily_row(t)
             day = self.conn.execute("SELECT * FROM daily_stats WHERE date=?", (t,)).fetchone()
-            prod_s = float(day["productive_sec"] if day else 0.0)
+            u_prod_row = self.conn.execute(
+                "SELECT COALESCE(SUM(seconds), 0) FROM usage_daily WHERE date=? AND app_key != '__idle__' AND category='productive'",
+                (t,),
+            ).fetchone()
+            prod_s = max(float(day["productive_sec"] if day else 0.0), float(u_prod_row[0] or 0.0))
             neut_s = float(day["neutral_sec"] if day else 0.0)
             unprod_s = float(day["unproductive_sec"] if day else 0.0)
             idle_s = float(day["idle_sec"] if day else 0.0)
@@ -1610,6 +1749,7 @@ class GrindDatabase:
                 "pet_species_catalog": visible_pets,
                 "pet_shop": PET_SHOP_CATALOG,
                 "pet": self.get_pet_state(),
+                "pomodoro": self.get_pomodoro_stats_today(),
                 "rewards": rewards,
                 "redemptions": redemptions,
                 "history": history,

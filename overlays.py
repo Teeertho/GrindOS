@@ -502,12 +502,14 @@ class MiniHudWidget:
             st = self._state
             render_key = (
                 st.get("theme"), st.get("mode"), st.get("app_name"), st.get("category"),
-                int(st.get("productive_sec", 0)), int(st.get("idle_seconds", 0)),
-                int(st.get("idle_limit", 10)), bool(st.get("is_idle")),
-                int(st.get("level", 1)), round(float(st.get("xp_progress", 0.0)), 2),
-                round(float(st.get("combo_mult", 1.0)), 2), st.get("monitor_label"),
-                bool(st.get("show_quote", True)), bool(st.get("show_cat", True)),
-                bool(st.get("show_spotify", True)),
+                int(st.get("productive_sec", 0)), bool(st.get("is_idle")),
+                int(st.get("level", 1)), round(float(st.get("combo_mult", 1.0)), 2),
+                st.get("monitor_label"),
+                int(st.get("pomo_completed", 0)), st.get("pomo_phase", "work"),
+                bool(st.get("pomo_running", True)),
+                int(st.get("pomo_remaining_sec", 0)), int(st.get("pomo_total_sec", 1)),
+                bool(st.get("show_quote", True)), int(st.get("quote_scale", 100)),
+                bool(st.get("show_cat", True)), bool(st.get("show_spotify", True)),
                 st.get("quote"), st.get("quote_speaker"),
                 bool(st.get("spotify_playing")), st.get("spotify_display"),
                 self._w, self._h,
@@ -552,16 +554,23 @@ class MiniHudWidget:
         _fill(mem, 4, 4, iw - 8, 26, pal["header"])
         _fill(mem, 4, 30, iw - 8, 2, pal["shadow"])
 
+        q_scale = max(60, min(220, int(st.get("quote_scale", 100)))) / 100.0
+        q_px = max(11, min(42, int(round((19 if W < 460 else 22) * q_scale))))
+
         f_sm = _make_font(12, True)
         f_md = _make_font(15, True)
         f_lg = _make_font(22, True)
-        f_q = _make_font(13 if W < 440 else 15, True)
+        f_q = _make_font(q_px, True)
 
         gdi32.SetBkMode(mem, TRANSPARENT)
         old_font = gdi32.SelectObject(mem, f_sm)
 
         if mode == "chill":
             led_col, status_txt = pal["chill"], "CHILL"
+        elif mode == "private":
+            led_col, status_txt = pal["chill"], "PRIV"
+        elif mode == "blacklist":
+            led_col, status_txt = pal["danger"], "BLOCK"
         elif is_idle:
             led_col, status_txt = pal["danger"], "AFK!"
         else:
@@ -569,10 +578,10 @@ class MiniHudWidget:
 
         _fill(mem, 10, 12, 10, 10, led_col)
         _text(mem, status_txt, 25, 4, 52, 26, led_col)
-        _text(mem, f"LV.{st.get('level', 1):02d}", 80, 4, 54, 26, pal["gold"])
+        _text(mem, f"LV.{st.get('level', 1):02d}", 78, 4, 54, 26, pal["gold"])
         mult = float(st.get("combo_mult", 1.0))
-        _text(mem, f"{mult:.1f}x", 136, 4, 48, 26, pal["gold"] if mult >= 1.5 else pal["accent"])
-        _text(mem, str(st.get("monitor_label", "MON 1")), 184, 4, iw - 214, 26, pal["muted"], DT_RIGHT | DT_VCENTER | DT_SINGLELINE)
+        _text(mem, f"{mult:.1f}x", 134, 4, 46, 26, pal["gold"] if mult >= 1.5 else pal["accent"])
+        _text(mem, str(st.get("monitor_label", "MON 1")), 182, 4, iw - 212, 26, pal["muted"], DT_RIGHT | DT_VCENTER | DT_SINGLELINE)
 
         # Close X square
         _fill(mem, iw - 24, 7, 18, 18, pal["bg2"])
@@ -588,27 +597,43 @@ class MiniHudWidget:
             _draw_pixel_cat(mem, iw - 64, body_y + 2, pal, self._cat_frame, mode, is_idle, mult)
 
         gdi32.SelectObject(mem, f_md)
-        app_txt = "CHILL MODE" if mode == "chill" else ("IDLE / AFK" if is_idle else str(st.get("app_name", "DESKTOP")).upper())
-        app_col = pal["chill"] if mode == "chill" else (pal["danger"] if is_idle else (pal["good"] if cat == "productive" else (pal["danger"] if cat == "unproductive" else pal["text"])))
+        app_txt = (
+            "CHILL MODE" if mode == "chill"
+            else "PRIVATE · PAUSED" if mode == "private"
+            else str(st.get("app_name", "BLOCKED · PAUSED")).upper() if mode == "blacklist"
+            else ("IDLE / AFK" if is_idle else str(st.get("app_name", "DESKTOP")).upper())
+        )
+        app_col = (
+            pal["chill"] if mode in ("chill", "private")
+            else (pal["danger"] if (is_idle or mode == "blacklist") else (pal["good"] if cat == "productive" else (pal["danger"] if cat == "unproductive" else pal["text"])))
+        )
         _text(mem, f"> {app_txt}", 10, body_y, content_w, 22, app_col)
 
         gdi32.SelectObject(mem, f_lg)
         _text(mem, _fmt_clock(st.get("productive_sec", 0)), 10, body_y + 20, 140, 28, pal["text"])
 
+        # Pomodoros completed badge (replaces XP counter!)
         gdi32.SelectObject(mem, f_sm)
-        xp_pct = float(st.get("xp_progress", 0.0))
-        xp_x = 152 if content_w > 220 else 10
+        pomo_done = int(st.get("pomo_completed", 0))
+        pomo_phase = str(st.get("pomo_phase", "work"))
+        pomo_rem = max(0, int(st.get("pomo_remaining_sec", 0)))
+        pomo_tot = max(1, int(st.get("pomo_total_sec", 3000)))
+        pomo_pct = max(0.0, min(1.0, 1.0 - (pomo_rem / float(pomo_tot))))
+        pomo_col = pal["good"] if pomo_phase == "break" else pal["accent"]
         if content_w > 220:
-            _text(mem, f"XP {int(xp_pct * 100)}%", xp_x, body_y + 21, content_w - 142, 13, pal["gold"], DT_RIGHT | DT_VCENTER | DT_SINGLELINE)
-            _segmented_bar(mem, xp_x, body_y + 36, content_w - 142, 9, xp_pct, pal["gold"], pal["bg2"], 9)
+            _text(
+                mem,
+                f"POMO DONE: {pomo_done}",
+                152, body_y + 25, content_w - 142, 18,
+                pal["gold"],
+                DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
+            )
 
-        # AFK Sensor Bar
-        idle_s = float(st.get("idle_seconds", 0.0))
-        idle_lim = max(1.0, float(st.get("idle_limit", 10)))
-        idle_ratio = 0.0 if mode == "chill" else min(1.0, idle_s / idle_lim)
-        idle_col = pal["danger"] if (is_idle or idle_ratio >= 0.65) else (pal["gold"] if idle_ratio >= 0.4 else pal["good"])
-        _text(mem, f"AFK {idle_s:.0f}/{int(idle_lim)}s", 10, body_y + 52, 92, 16, idle_col if is_idle else pal["muted"])
-        _segmented_bar(mem, 102, body_y + 56, max(40, iw - 114), 8, idle_ratio, idle_col, pal["bg2"], 14)
+        # Pomodoro Countdown Progress Bar (replaces AFK bar!)
+        pm, ps_sec = divmod(pomo_rem, 60)
+        p_lbl = f"{'BRK' if pomo_phase == 'break' else 'POMO'} {pm:02d}:{ps_sec:02d}"
+        _text(mem, p_lbl, 10, body_y + 52, 98, 16, pomo_col)
+        _segmented_bar(mem, 110, body_y + 56, max(40, iw - 122), 9, pomo_pct, pomo_col, pal["bg2"], 14)
 
         cur_y = body_y + 74
 
@@ -619,20 +644,20 @@ class MiniHudWidget:
             _text(mem, f"♪ {st.get('spotify_display', '')}", 13, cur_y, iw - 26, 24, pal["spotify"])
             cur_y += 28
 
-        # Optional BIG Multi-Line Wrapped Quote Box (fills remaining height!)
+        # Optional LARGE Scalable Multi-Line Quote Box (fills remaining height!)
         if show_quote and cur_y + 32 < ih - 4:
             q_h = ih - cur_y - 6
             _fill(mem, 6, cur_y, iw - 12, q_h, pal["bg2"])
             _rect_border(mem, 6, cur_y, iw - 12, q_h, 2, pal["border_dim"])
-            _fill(mem, 6, cur_y, 4, q_h, pal["gold"])
+            _fill(mem, 6, cur_y, 5, q_h, pal["gold"])
             speaker = str(st.get("quote_speaker", "COACH")).upper()
             gdi32.SelectObject(mem, f_sm)
-            _text(mem, f"[{speaker}]", 15, cur_y + 4, iw - 34, 15, pal["gold"])
+            _text(mem, f"[{speaker}]", 16, cur_y + 5, iw - 34, 16, pal["gold"])
             gdi32.SelectObject(mem, f_q)
             _text(
                 mem,
                 str(st.get("quote", "")),
-                15, cur_y + 20, iw - 30, max(20, q_h - 24),
+                16, cur_y + 22, iw - 30, max(20, q_h - 26),
                 pal["text"],
                 DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS,
             )
@@ -809,7 +834,10 @@ class TrophyPopup:
         self._theme = "arcade_16"
         self._wndproc_ref = None
         self._target_x = 0
-        self._target_y = 20
+        self._target_y = 18
+        self._cur_w = self.W
+        self._cur_h = self.H
+        self._cur_hold = 4.0
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -825,12 +853,16 @@ class TrophyPopup:
     def set_theme(self, theme: str):
         self._theme = theme
 
-    def show(self, kicker: str, title: str, subtitle: str = "", kind: str = "achievement", theme: str = ""):
+    def show(self, kicker: str, title: str, subtitle: str = "", kind: str = "achievement", theme: str = "", size: str = "full"):
         if theme:
             self._theme = theme
+        compact = (size == "compact") or (kind in ("combo", "boost", "bonus", "powerup", "info", "pet"))
         self._queue.put({
             "kicker": kicker, "title": title, "subtitle": subtitle,
-            "kind": kind, "theme": self._theme,
+            "kind": kind, "theme": self._theme, "compact": bool(compact),
+            "w": 310 if compact else self.W,
+            "h": 54 if compact else self.H,
+            "hold": 2.4 if compact else 4.2,
         })
         if self._hwnd:
             user32.PostMessageW(self._hwnd, WM_SHOW_POPUP, 0, 0)
@@ -843,14 +875,17 @@ class TrophyPopup:
         except queue.Empty:
             return
         self._current = item
+        self._cur_w = int(item.get("w", self.W))
+        self._cur_h = int(item.get("h", self.H))
+        self._cur_hold = float(item.get("hold", 4.0))
         self._anim_phase = "in"
         self._anim_start = time.monotonic()
 
         sw = user32.GetSystemMetrics(0)
-        self._target_x = max(12, (sw - self.W) // 2)
-        self._target_y = 20
+        self._target_x = max(12, (sw - self._cur_w) // 2)
+        self._target_y = 18
 
-        user32.SetWindowPos(hwnd, HWND_TOPMOST, self._target_x, -self.H, self.W, self.H, SWP_NOACTIVATE | SWP_SHOWWINDOW)
+        user32.SetWindowPos(hwnd, HWND_TOPMOST, self._target_x, -self._cur_h, self._cur_w, self._cur_h, SWP_NOACTIVATE | SWP_SHOWWINDOW)
         user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
         user32.InvalidateRect(hwnd, None, False)
         user32.SetTimer(hwnd, self.TIMER_ID, 16, None)
@@ -858,47 +893,73 @@ class TrophyPopup:
     def _paint(self, hwnd):
         if not self._current:
             return
+        item = self._current
+        CW = int(item.get("w", self.W))
+        CH = int(item.get("h", self.H))
+        compact = bool(item.get("compact", False))
         ps = PAINTSTRUCT()
         hdc = user32.BeginPaint(hwnd, ctypes.byref(ps))
         mem = gdi32.CreateCompatibleDC(hdc)
-        bmp = gdi32.CreateCompatibleBitmap(hdc, self.W, self.H)
+        bmp = gdi32.CreateCompatibleBitmap(hdc, CW, CH)
         old_bmp = gdi32.SelectObject(mem, bmp)
 
-        item = self._current
         pal = PALETTES.get(item.get("theme", self._theme), PALETTES["arcade_16"])
         kind = item.get("kind", "achievement")
-        accent = pal["gold"] if kind in ("achievement", "level_up") else (pal["danger"] if kind == "idle" else pal["good"])
+        accent = (
+            pal["gold"] if kind in ("achievement", "level_up", "pomodoro", "bonus")
+            else pal["danger"] if kind in ("idle", "penalty", "blacklist")
+            else pal["accent"] if kind in ("combo", "boost", "powerup")
+            else pal["chill"] if kind == "private"
+            else pal["good"]
+        )
 
-        iw, ih = self.W - 4, self.H - 4
-        _fill(mem, 0, 0, self.W, self.H, pal["shadow"])
+        iw, ih = CW - 4, CH - 4
+        _fill(mem, 0, 0, CW, CH, pal["shadow"])
         _fill(mem, 0, 0, iw, ih, pal["bg"])
-        _rect_border(mem, 0, 0, iw, ih, 3, accent)
+        _rect_border(mem, 0, 0, iw, ih, 3 if not compact else 2, accent)
 
-        _fill(mem, 10, 10, 58, ih - 20, pal["header"])
-        _rect_border(mem, 10, 10, 58, ih - 20, 2, accent)
-
-        f_icon = _make_font(28, True, "Segoe UI Symbol")
-        f_kick = _make_font(12, True)
-        f_title = _make_font(19, True)
-        f_sub = _make_font(12, False)
-
+        glyph = (
+            "▲" if kind == "level_up"
+            else "⚡" if kind in ("combo", "boost", "powerup")
+            else "!" if kind in ("idle", "penalty", "blacklist")
+            else "●" if kind == "private"
+            else "★"
+        )
         gdi32.SetBkMode(mem, TRANSPARENT)
-        old_font = gdi32.SelectObject(mem, f_icon)
-        glyph = "▲" if kind == "level_up" else ("!" if kind == "idle" else "★")
-        _text(mem, glyph, 10, 10, 58, ih - 20, accent, DT_CENTER | DT_VCENTER | DT_SINGLELINE)
 
-        gdi32.SelectObject(mem, f_kick)
-        _text(mem, item["kicker"].upper(), 80, 11, iw - 92, 18, accent)
+        if compact:
+            _fill(mem, 6, 6, 36, ih - 12, pal["header"])
+            _rect_border(mem, 6, 6, 36, ih - 12, 2, accent)
+            f_icon = _make_font(18, True, "Segoe UI Symbol")
+            f_kick = _make_font(10, True)
+            f_title = _make_font(14, True)
+            old_font = gdi32.SelectObject(mem, f_icon)
+            _text(mem, glyph, 6, 6, 36, ih - 12, accent, DT_CENTER | DT_VCENTER | DT_SINGLELINE)
+            gdi32.SelectObject(mem, f_kick)
+            _text(mem, item["kicker"].upper(), 50, 7, iw - 58, 14, accent)
+            gdi32.SelectObject(mem, f_title)
+            _text(mem, item["title"], 50, 22, iw - 58, 22, pal["text"])
+            fonts = (f_icon, f_kick, f_title)
+        else:
+            _fill(mem, 10, 10, 58, ih - 20, pal["header"])
+            _rect_border(mem, 10, 10, 58, ih - 20, 2, accent)
+            f_icon = _make_font(28, True, "Segoe UI Symbol")
+            f_kick = _make_font(12, True)
+            f_title = _make_font(19, True)
+            f_sub = _make_font(12, False)
+            old_font = gdi32.SelectObject(mem, f_icon)
+            _text(mem, glyph, 10, 10, 58, ih - 20, accent, DT_CENTER | DT_VCENTER | DT_SINGLELINE)
+            gdi32.SelectObject(mem, f_kick)
+            _text(mem, item["kicker"].upper(), 80, 11, iw - 92, 18, accent)
+            gdi32.SelectObject(mem, f_title)
+            _text(mem, item["title"], 80, 30, iw - 92, 24, pal["text"])
+            gdi32.SelectObject(mem, f_sub)
+            _text(mem, item.get("subtitle", ""), 80, 54, iw - 92, 18, pal["muted"])
+            fonts = (f_icon, f_kick, f_title, f_sub)
 
-        gdi32.SelectObject(mem, f_title)
-        _text(mem, item["title"], 80, 30, iw - 92, 24, pal["text"])
-
-        gdi32.SelectObject(mem, f_sub)
-        _text(mem, item.get("subtitle", ""), 80, 54, iw - 92, 18, pal["muted"])
-
-        gdi32.BitBlt(hdc, 0, 0, self.W, self.H, mem, 0, 0, 0x00CC0020)
+        gdi32.BitBlt(hdc, 0, 0, CW, CH, mem, 0, 0, 0x00CC0020)
         gdi32.SelectObject(mem, old_font)
-        for f in (f_icon, f_kick, f_title, f_sub):
+        for f in fonts:
             gdi32.DeleteObject(f)
         gdi32.SelectObject(mem, old_bmp)
         gdi32.DeleteObject(bmp)
@@ -931,21 +992,21 @@ class TrophyPopup:
                 now = time.monotonic()
                 elapsed = now - self._anim_start
                 if self._anim_phase == "in":
-                    t = min(1.0, elapsed / 0.24)
+                    t = min(1.0, elapsed / 0.22)
                     ease = 1.0 - (1.0 - t) ** 3
-                    y = int(-self.H + (self._target_y + self.H) * ease)
-                    user32.SetWindowPos(hwnd, HWND_TOPMOST, self._target_x, y, self.W, self.H, SWP_NOSIZE | SWP_NOACTIVATE)
+                    y = int(-self._cur_h + (self._target_y + self._cur_h) * ease)
+                    user32.SetWindowPos(hwnd, HWND_TOPMOST, self._target_x, y, self._cur_w, self._cur_h, SWP_NOSIZE | SWP_NOACTIVATE)
                     if t >= 1.0:
                         self._anim_phase = "hold"
                         self._anim_start = now
                 elif self._anim_phase == "hold":
-                    if elapsed >= 4.0:
+                    if elapsed >= self._cur_hold:
                         self._anim_phase = "out"
                         self._anim_start = now
                 elif self._anim_phase == "out":
-                    t = min(1.0, elapsed / 0.22)
-                    y = int(self._target_y - (self._target_y + self.H) * (t * t))
-                    user32.SetWindowPos(hwnd, HWND_TOPMOST, self._target_x, y, self.W, self.H, SWP_NOSIZE | SWP_NOACTIVATE)
+                    t = min(1.0, elapsed / 0.20)
+                    y = int(self._target_y - (self._target_y + self._cur_h) * (t * t))
+                    user32.SetWindowPos(hwnd, HWND_TOPMOST, self._target_x, y, self._cur_w, self._cur_h, SWP_NOSIZE | SWP_NOACTIVATE)
                     if t >= 1.0:
                         user32.KillTimer(hwnd, self.TIMER_ID)
                         user32.ShowWindow(hwnd, SW_HIDE)

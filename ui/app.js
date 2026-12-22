@@ -321,11 +321,12 @@ function renderAll(d) {
 
   const workMode = live ? Boolean(live.work_mode) : true;
   const isPrivate = Boolean(live && live.incognito_paused);
+  const isBlocked = Boolean(live && live.blacklist_paused);
   const modeBtn = document.getElementById("btn-mode-toggle");
   modeBtn.classList.toggle("mode-work", workMode);
   modeBtn.classList.toggle("mode-chill", !workMode);
   document.getElementById("power-label").textContent = workMode ? "LOCK" : "CHILL";
-  document.getElementById("status-led").className = "status-led" + ((!workMode || isPrivate) ? " chill" : live && live.is_idle ? " idle" : "");
+  document.getElementById("status-led").className = "status-led" + ((!workMode || isPrivate) ? " chill" : (isBlocked || (live && live.is_idle)) ? " idle" : "");
 
   const readyQ = (d.quests || []).filter((q) => q.completed && !q.claimed).length;
   const qBadge = document.getElementById("quest-badge");
@@ -348,6 +349,7 @@ function renderHudTab(d) {
   const workMode = live ? Boolean(live.work_mode) : true;
   const isIdle = Boolean(live && live.is_idle);
   const isPrivate = Boolean(live && live.incognito_paused);
+  const isBlocked = Boolean(live && live.blacklist_paused);
   const tracked = (live && live.tracked) || {};
   const combo = (live && live.combo) || { multiplier: 1.0, label: "WARMING UP", progress: 0 };
 
@@ -361,6 +363,7 @@ function renderHudTab(d) {
   let mood = "active";
   if (!workMode) { mood = "chill"; badge.textContent = "CHILL"; badge.className = "state-tag chill"; dlg.textContent = "Tracking paused. Zero AFK penalty."; }
   else if (isPrivate) { mood = "chill"; badge.textContent = "PRIVATE"; badge.className = "state-tag chill"; dlg.textContent = "Incognito / Private window open — timer paused!"; }
+  else if (isBlocked) { mood = "unprod"; badge.textContent = "BLOCKED"; badge.className = "state-tag unprod"; dlg.textContent = `${live.blacklisted_app_name || "Blacklisted app"} is on screen — timer stopped!`; }
   else if (isIdle) { mood = "idle"; badge.textContent = "AFK!"; badge.className = "state-tag idle"; dlg.textContent = `Idle > ${settings.idle_threshold_sec}s — move your mouse to resume!`; }
   else if (tracked.category === "unproductive") { mood = "unprod"; badge.textContent = "UNPROD"; badge.className = "state-tag unprod"; dlg.textContent = `Distraction: ${tracked.app_name}. Lock back in!`; }
   else if (combo.multiplier >= 1.5) { mood = "combo"; badge.textContent = `${combo.multiplier}x HOT`; badge.className = "state-tag"; dlg.textContent = "Multiplier rolling! Protect the streak."; }
@@ -368,15 +371,31 @@ function renderHudTab(d) {
   compCard.setAttribute("data-state", mood);
 
   document.getElementById("hero-productive-clock").textContent = fmtClock(today.productive_sec);
+  const activeTotEl = document.getElementById("hero-active-total");
+  if (activeTotEl) {
+    const actTot = (today.productive_sec || 0) + (today.neutral_sec || 0) + (today.unproductive_sec || 0);
+    activeTotEl.textContent = `ACTIVE: ${fmtClock(actTot)}${today.productive_sec < 1 && actTot >= 3 ? " · Tag app PROD in LOG" : ""}`;
+  }
+  const pomo = (live && live.pomodoro) || d.pomodoro;
+  if (pomo) {
+    const pRem = Number(pomo.remaining_sec ?? (pomo.work_min || 50) * 60);
+    const pTot = Math.max(1, Number(pomo.total_sec ?? (pomo.work_min || 50) * 60));
+    const pPct = Math.max(0, Math.min(100, (1 - pRem / pTot) * 100));
+    document.getElementById("pomo-phase-lbl").textContent = `${pomo.phase === "break" ? "BREAK" : "POMO"} ${fmtMMSS(pRem)}${pomo.running ? "" : " (PAUSED)"}`;
+    document.getElementById("pomo-done-lbl").textContent = `DONE: ${pomo.completed_today || 0} · NEXT +${pomo.next_xp || 0}XP`;
+    document.getElementById("pomo-bar").style.width = `${pPct}%`;
+    document.getElementById("btn-pomo-toggle").textContent = pomo.running ? "PAUSE" : "START";
+    document.getElementById("btn-pomo-skip").classList.toggle("hidden", pomo.phase !== "break");
+  }
   document.getElementById("tracked-mon-label").textContent = tracked.monitor_label || "MON 1";
-  document.getElementById("tracked-glyph").textContent = appCode(isPrivate ? "PRIVATE" : isIdle ? "IDLE" : tracked.app_name || "", tracked.process_name || "");
-  document.getElementById("tracked-app-name").textContent = !workMode ? "CHILL MODE" : isPrivate ? "PRIVATE WINDOW" : isIdle ? "IDLE / AFK" : (tracked.app_name || "Desktop / Empty");
-  document.getElementById("tracked-window-title").textContent = !workMode ? "Click LOCK in top bar when ready." : isPrivate ? "Productivity timer paused (not tracked)." : isIdle ? `${live.idle_seconds}s without input` : (tracked.title || "");
+  document.getElementById("tracked-glyph").textContent = appCode(isPrivate ? "PRIVATE" : isBlocked ? "BLK" : isIdle ? "IDLE" : tracked.app_name || "", tracked.process_name || "");
+  document.getElementById("tracked-app-name").textContent = !workMode ? "CHILL MODE" : isPrivate ? "PRIVATE WINDOW" : isBlocked ? `${live.blacklisted_app_name || "BLACKLISTED"}` : isIdle ? "IDLE / AFK" : (tracked.app_name || "Desktop / Empty");
+  document.getElementById("tracked-window-title").textContent = !workMode ? "Click LOCK in top bar when ready." : isPrivate ? "Productivity timer paused (not tracked)." : isBlocked ? "Blacklisted app on main screen — timer stopped." : isIdle ? `${live.idle_seconds}s without input` : (tracked.title || "");
 
-  const effCat = (!workMode || isPrivate) ? "neutral" : isIdle ? "unproductive" : (tracked.category || "neutral");
+  const effCat = (!workMode || isPrivate) ? "neutral" : (isBlocked || isIdle) ? "unproductive" : (tracked.category || "neutral");
   const catChip = document.getElementById("tracked-cat-chip");
   catChip.className = `cat-badge cat-${effCat}`;
-  catChip.textContent = (!workMode || isPrivate) ? "PAUSED" : isIdle ? "AFK" : effCat.toUpperCase();
+  catChip.textContent = (!workMode || isPrivate) ? "PAUSED" : isBlocked ? "BLOCKED" : isIdle ? "AFK" : effCat.toUpperCase();
 
   const sec = live && live.secondary;
   document.getElementById("secondary-app-text").textContent = sec ? `${sec.app_name}${sec.is_foreground ? " (focused)" : ""}` : "No secondary window";
@@ -665,6 +684,21 @@ function syncConfigForm(d) {
   if (petVolReadout) petVolReadout.textContent = `${petVol}%`;
   document.getElementById("cfg-pet-species").value = (d.pet && d.pet.species) || s.pet_species || "cat";
   document.getElementById("cfg-roam-readout").textContent = `${s.pet_roam_pct ?? 20}%`;
+  const qScale = Number(s.widget_quote_scale ?? 100);
+  const qScaleOut = document.getElementById("cfg-qscale-readout");
+  if (qScaleOut) qScaleOut.textContent = `${qScale}%`;
+  const pW = Number(s.pomo_work_min ?? 50);
+  const pB = Number(s.pomo_break_min ?? 10);
+  const pWOut = document.getElementById("cfg-pomo-work-readout");
+  if (pWOut) pWOut.textContent = `${pW} min`;
+  const pBOut = document.getElementById("cfg-pomo-brk-readout");
+  if (pBOut) pBOut.textContent = `${pB} min`;
+  const pPrev = document.getElementById("cfg-pomo-preview");
+  if (pPrev) {
+    const xpEst = Math.round(90 * Math.pow(pW / 25, 1.68));
+    pPrev.textContent = `${pW}m → +${xpEst} XP`;
+  }
+  document.querySelectorAll(".pomo-preset").forEach((b) => b.classList.toggle("active", Number(b.dataset.pmin) === pW));
   renderBlacklistUI(s.blacklisted_apps || []);
   const texCfg = document.getElementById("texture-pills-cfg");
   if (texCfg) texCfg.innerHTML = (d.textures || []).map((tx) => `<button class="arc-btn btn-mini tex-btn ${s.texture_pack === tx.id ? "active" : ""}" data-tex="${tx.id}">${tx.name}</button>`).join("");
@@ -695,6 +729,12 @@ function syncConfigForm(d) {
   document.getElementById("cfg-retro-idle").checked = Boolean(s.retroactive_idle);
   document.getElementById("cfg-widget-cat").checked = Boolean(s.widget_cat !== false);
   document.getElementById("cfg-widget-quotes").checked = Boolean(s.widget_quotes !== false);
+  const qScSlider = document.getElementById("cfg-qscale-slider");
+  if (qScSlider) qScSlider.value = s.widget_quote_scale ?? 100;
+  const pWSlider = document.getElementById("cfg-pomo-work-slider");
+  if (pWSlider) pWSlider.value = s.pomo_work_min ?? 50;
+  const pBSlider = document.getElementById("cfg-pomo-brk-slider");
+  if (pBSlider) pBSlider.value = s.pomo_break_min ?? 10;
   document.getElementById("cfg-widget-spotify").checked = Boolean(s.widget_spotify !== false);
   document.getElementById("cfg-desktop-popups").checked = Boolean(s.desktop_popups !== false);
   document.getElementById("cfg-close-tray").checked = Boolean(s.close_to_tray !== false);
@@ -751,7 +791,7 @@ function switchTab(tab) {
 }
 
 async function poll() {
-  if (state.polling || document.hidden) return;
+  if (state.polling) return;
   state.polling = true;
   try {
     const data = await callApi("get_state");
@@ -1026,6 +1066,65 @@ function bindEvents() {
   document.getElementById("cfg-widget").addEventListener("change", (e) => callApi("toggle_widget", e.target.checked).then(poll));
   document.getElementById("cfg-widget-cat").addEventListener("change", (e) => saveSetting({ widget_cat: e.target.checked }, e.target.checked ? "Widget cat ON" : "Widget cat OFF"));
   document.getElementById("cfg-widget-quotes").addEventListener("change", (e) => saveSetting({ widget_quotes: e.target.checked }, e.target.checked ? "Overlay quotes ON" : "Overlay quotes OFF"));
+  document.getElementById("cfg-qscale-slider").addEventListener("input", (e) => {
+    document.getElementById("cfg-qscale-readout").textContent = `${e.target.value}%`;
+  });
+  document.getElementById("cfg-qscale-slider").addEventListener("change", (e) => {
+    saveSetting({ widget_quote_scale: Number(e.target.value) }, `Widget quote scale: ${e.target.value}%`);
+  });
+  const setPomoWork = (v) => {
+    const m = Math.max(25, Math.min(120, Math.round(Number(v) || 50)));
+    document.getElementById("cfg-pomo-work-slider").value = m;
+    document.getElementById("cfg-pomo-work-readout").textContent = `${m} min`;
+    document.getElementById("cfg-pomo-preview").textContent = `${m}m → +${Math.round(90 * Math.pow(m / 25, 1.68))} XP`;
+    saveSetting({ pomo_work_min: m }, `Pomodoro sprint: ${m} min`);
+  };
+  document.getElementById("cfg-pomo-work-slider").addEventListener("input", (e) => {
+    const m = Number(e.target.value);
+    document.getElementById("cfg-pomo-work-readout").textContent = `${m} min`;
+    document.getElementById("cfg-pomo-preview").textContent = `${m}m → +${Math.round(90 * Math.pow(m / 25, 1.68))} XP`;
+  });
+  document.getElementById("cfg-pomo-work-slider").addEventListener("change", (e) => setPomoWork(e.target.value));
+  document.getElementById("pomo-work-presets").addEventListener("click", (e) => {
+    const b = e.target.closest(".pomo-preset"); if (b) { SFX.click(); setPomoWork(b.dataset.pmin); }
+  });
+  document.getElementById("cfg-pomo-brk-slider").addEventListener("input", (e) => {
+    document.getElementById("cfg-pomo-brk-readout").textContent = `${e.target.value} min`;
+  });
+  document.getElementById("cfg-pomo-brk-slider").addEventListener("change", (e) => {
+    saveSetting({ pomo_break_min: Number(e.target.value) }, `Pomodoro break: ${e.target.value} min`);
+  });
+  document.getElementById("btn-pomo-toggle").addEventListener("click", async () => { SFX.click(); await callApi("pomo_control", "toggle"); poll(); });
+  document.getElementById("btn-pomo-reset").addEventListener("click", async () => { SFX.click(); await callApi("pomo_control", "reset"); poll(); });
+  document.getElementById("btn-pomo-skip").addEventListener("click", async () => { SFX.click(); await callApi("pomo_control", "skip_break"); poll(); });
+  // Debug Log Collector (48h auto-clean)
+  const refreshLogs = async () => {
+    const res = await callApi("get_logs");
+    if (res && res.ok) {
+      const pre = document.getElementById("debug-log-viewer");
+      pre.classList.remove("hidden");
+      pre.textContent = res.text || "(No logs)";
+      pre.scrollTop = pre.scrollHeight;
+      document.getElementById("logs-count-badge").textContent = `${res.count} LOGS`;
+    }
+  };
+  document.getElementById("btn-view-logs").addEventListener("click", refreshLogs);
+  document.getElementById("btn-copy-logs").addEventListener("click", async () => {
+    const res = await callApi("get_logs");
+    if (res && res.ok && navigator.clipboard) {
+      await navigator.clipboard.writeText(res.text || "");
+      showToast({ kicker: "LOGS COPIED", title: `Copied ${res.count} log entries!` });
+    }
+  });
+  document.getElementById("btn-export-logs").addEventListener("click", async () => {
+    const res = await callApi("export_logs");
+    if (res && res.ok) showToast({ kicker: "EXPORTED", title: "Saved logs .txt", desc: res.path });
+  });
+  document.getElementById("btn-clear-logs").addEventListener("click", async () => {
+    await callApi("clear_logs");
+    refreshLogs();
+    showToast({ kicker: "LOGS", title: "Cleared session logs" });
+  });
   document.getElementById("cfg-widget-spotify").addEventListener("change", (e) => saveSetting({ widget_spotify: e.target.checked }));
   document.getElementById("cfg-desktop-popups").addEventListener("change", (e) => saveSetting({ desktop_popups: e.target.checked }));
   document.getElementById("cfg-close-tray").addEventListener("change", (e) => saveSetting({ close_to_tray: e.target.checked }));
