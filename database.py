@@ -53,8 +53,18 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "desktop_popups": True,            # Always-on-top top-of-screen Achievement / Level Up popup
     "widget_enabled": False,           # Toggleable always-on-top Mini HUD overlay
     "widget_quotes": True,             # Show rotating motivational quote bar inside Mini HUD overlay
+    "widget_cat": True,                # Show cute fidgeting pixel cat inside Mini HUD overlay
+    "widget_spotify": True,            # Show live Spotify track inside Mini HUD overlay
     "widget_x": None,                  # Saved Mini HUD X position
     "widget_y": None,                  # Saved Mini HUD Y position
+    "widget_w": 390,                   # Saved Mini HUD width (resizable!)
+    "widget_h": 212,                   # Saved Mini HUD height (resizable!)
+    "show_radar": True,                # Show/hide Monitor Radar panel on STATUS
+    "show_top_apps": True,             # Show/hide Top Apps panel on STATUS
+    "show_spotify": True,              # Show/hide Spotify Now Playing bar on STATUS
+    "show_quotes_panel": True,         # Show/hide large Quote panel on STATUS
+    "show_mascot": True,               # Show/hide companion pet card on STATUS
+    "fetch_online_quotes": True,       # Pull fresh famous quotes from the internet & cache locally
     "close_to_tray": True,             # Spotify-style: close button hides to tray instead of quitting
     "quote_interval_sec": 25,          # Motivational quote rotation interval
     "reduced_motion": False,           # Accessibility toggle
@@ -146,7 +156,17 @@ DEFAULT_APP_RULES = [
     # Coding & Dev (Productive)
     ("code.exe", "", "productive", "VS Code"),
     ("cursor.exe", "", "productive", "Cursor IDE"),
+    ("antigravity.exe", "", "productive", "Antigravity"),
+    ("antigravity ide.exe", "", "productive", "Antigravity IDE"),
+    ("claude.exe", "", "productive", "Claude"),
+    ("chatgpt.exe", "", "productive", "ChatGPT"),
+    ("codex.exe", "", "productive", "Codex"),
     ("windsurf.exe", "", "productive", "Windsurf"),
+    ("zed.exe", "", "productive", "Zed Editor"),
+    ("warp.exe", "", "productive", "Warp Terminal"),
+    ("nvim.exe", "", "productive", "Neovim"),
+    ("postman.exe", "", "productive", "Postman"),
+    ("docker desktop.exe", "", "productive", "Docker Desktop"),
     ("pycharm64.exe", "", "productive", "PyCharm"),
     ("idea64.exe", "", "productive", "IntelliJ IDEA"),
     ("webstorm64.exe", "", "productive", "WebStorm"),
@@ -451,6 +471,27 @@ class GrindDatabase:
                     "INSERT OR IGNORE INTO app_rules(process_pattern, title_pattern, category, display_name) VALUES(?,?,?,?)",
                     DEFAULT_APP_RULES,
                 )
+            # Ensure newer default productive rules (like Antigravity) exist for existing users too
+            for proc_pat, title_pat, cat, disp in [
+                ("antigravity.exe", "", "productive", "Antigravity"),
+                ("antigravity ide.exe", "", "productive", "Antigravity IDE"),
+                ("claude.exe", "", "productive", "Claude"),
+                ("chatgpt.exe", "", "productive", "ChatGPT"),
+                ("codex.exe", "", "productive", "Codex"),
+                ("zed.exe", "", "productive", "Zed Editor"),
+                ("warp.exe", "", "productive", "Warp Terminal"),
+            ]:
+                cur.execute(
+                    "INSERT OR IGNORE INTO app_rules(process_pattern, title_pattern, category, display_name) VALUES(?,?,?,?)",
+                    (proc_pat, title_pat, cat, disp),
+                )
+            # Upgrade today's neutral Antigravity rows so user sees it immediately fixed
+            t_now = today_str()
+            cur.execute(
+                "UPDATE usage_daily SET category='productive' WHERE date=? AND LOWER(process_name) IN ('antigravity.exe','antigravity ide.exe') AND category='neutral'",
+                (t_now,),
+            )
+            self._recompute_today_totals(t_now)
             # Rewards
             rcount = cur.execute("SELECT COUNT(*) FROM rewards").fetchone()[0]
             if rcount == 0:
@@ -493,6 +534,10 @@ class GrindDatabase:
                         v = 180
                 elif k in ("widget_x", "widget_y"):
                     v = int(v) if v is not None else None
+                elif k == "widget_w":
+                    v = max(280, min(720, int(v or 390)))
+                elif k == "widget_h":
+                    v = max(145, min(460, int(v or 212)))
                 elif k == "monitor_mode":
                     v = "primary_only" if v not in ("primary_only", "active_foreground") else v
                 elif k == "quote_interval_sec":

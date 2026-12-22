@@ -1,5 +1,5 @@
 /* =====================================================================
- * GrindOS — Solid 16-Bit Retro Game Productivity Tracker Frontend
+ * GrindOS v1.3 — Punchy 1920x1080 Solid 16-Bit Retro Frontend
  * ===================================================================== */
 
 const state = {
@@ -9,10 +9,8 @@ const state = {
   polling: false,
   lastQuoteText: "",
   typeTimer: null,
-  pollTimer: null,
 };
 
-// -------------------- 8-Bit Web Audio SFX --------------------
 const SFX = {
   ctx: null,
   ensure() {
@@ -34,15 +32,13 @@ const SFX = {
       osc.frequency.setValueAtTime(freq, t);
       g.gain.setValueAtTime(gain, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      osc.connect(g);
-      g.connect(this.ctx.destination);
-      osc.start(t);
-      osc.stop(t + dur + 0.02);
+      osc.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + dur + 0.02);
     } catch {}
   },
   click() { this.tone(620, 0.04, "square", 0.025); },
-  toggleOn() { this.tone(440, 0.06, "square", 0.035, 0); this.tone(660, 0.06, "square", 0.035, 0.055); this.tone(880, 0.1, "square", 0.04, 0.11); },
-  toggleOff() { this.tone(600, 0.07, "square", 0.035, 0); this.tone(420, 0.09, "square", 0.035, 0.06); this.tone(260, 0.14, "square", 0.035, 0.13); },
+  toggleOn() { [440, 660, 880].forEach((f, i) => this.tone(f, 0.07, "square", 0.035, i * 0.055)); },
+  toggleOff() { [600, 420, 260].forEach((f, i) => this.tone(f, 0.09, "square", 0.035, i * 0.065)); },
   coin() { this.tone(988, 0.06, "square", 0.035, 0); this.tone(1319, 0.14, "square", 0.04, 0.06); },
   combo() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.08, "square", 0.038, i * 0.06)); },
   idle() { this.tone(300, 0.12, "sawtooth", 0.038, 0); this.tone(210, 0.2, "sawtooth", 0.04, 0.13); },
@@ -50,35 +46,19 @@ const SFX = {
   levelUp() { [392, 523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, i === 6 ? 0.34 : 0.07, "square", 0.045, i * 0.075)); },
 };
 
-// -------------------- Crisp Pixel Burst FX --------------------
 const FX = {
-  canvas: null,
-  ctx: null,
-  particles: [],
-  running: false,
+  canvas: null, ctx: null, particles: [], running: false,
   init() {
     this.canvas = document.getElementById("fx-canvas");
     this.ctx = this.canvas.getContext("2d");
-    const resize = () => {
-      this.canvas.width = window.innerWidth;
-      this.canvas.height = window.innerHeight;
-    };
-    resize();
-    window.addEventListener("resize", resize);
+    const resize = () => { this.canvas.width = window.innerWidth; this.canvas.height = window.innerHeight; };
+    resize(); window.addEventListener("resize", resize);
   },
-  burst(x, y, count = 26, colors = ["#f5c542", "#4cc9f0", "#52e06b", "#f24c5c"]) {
+  burst(x, y, count = 28, colors = ["#ffd43b", "#00e5ff", "#38f274", "#ff4757"]) {
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = 2.5 + Math.random() * 5.5;
-      this.particles.push({
-        x: Math.round(x),
-        y: Math.round(y),
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 2.0,
-        size: i % 2 === 0 ? 6 : 4,
-        color: colors[i % colors.length],
-        life: 32 + Math.floor(Math.random() * 18),
-      });
+      const spd = 2.5 + Math.random() * 5.8;
+      this.particles.push({ x: Math.round(x), y: Math.round(y), vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 2, size: i % 2 === 0 ? 7 : 5, color: colors[i % colors.length], life: 32 + Math.floor(Math.random() * 18) });
     }
     if (!this.running) {
       this.running = true;
@@ -86,10 +66,7 @@ const FX = {
         const ctx = this.ctx;
         ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
         this.particles = this.particles.filter((p) => {
-          p.x += p.vx;
-          p.y += p.vy;
-          p.vy += 0.2;
-          p.life -= 1;
+          p.x += p.vx; p.y += p.vy; p.vy += 0.2; p.life -= 1;
           if (p.life <= 0) return false;
           ctx.fillStyle = p.color;
           ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
@@ -103,20 +80,15 @@ const FX = {
   },
 };
 
-// -------------------- Helpers --------------------
 function fmtClock(sec) {
   sec = Math.max(0, Math.floor(sec || 0));
-  return [Math.floor(sec / 3600), Math.floor((sec % 3600) / 60), sec % 60]
-    .map((n) => String(n).padStart(2, "0"))
-    .join(":");
+  return [Math.floor(sec / 3600), Math.floor((sec % 3600) / 60), sec % 60].map((n) => String(n).padStart(2, "0")).join(":");
 }
 function fmtShort(sec) {
   sec = Math.max(0, Math.floor(sec || 0));
   if (sec < 60) return `${sec}s`;
-  const h = Math.floor(sec / 3600);
-  const m = Math.floor((sec % 3600) / 60);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
   if (h > 0) return `${h}h ${m}m`;
-  const s = sec % 60;
   return s > 0 && m < 10 ? `${m}m ${s}s` : `${m}m`;
 }
 function fmtMMSS(sec) {
@@ -134,6 +106,7 @@ function appCode(appName, processName) {
   if (s.includes("illustrator")) return "AI";
   if (s.includes("resolve")) return "DR";
   if (s.includes("blender")) return "BL";
+  if (s.includes("antigravity")) return "AG";
   if (s.includes("code") || s.includes("cursor")) return "</>";
   if (s.includes("terminal") || s.includes("powershell") || s.includes("cmd")) return ">_";
   if (s.includes("chrome") || s.includes("edge") || s.includes("brave") || s.includes("firefox")) return "WEB";
@@ -146,7 +119,7 @@ function appCode(appName, processName) {
   return (appName || "?").slice(0, 2).toUpperCase();
 }
 
-function showToast({ kicker, title, desc, kind = "info", duration = 3800 }) {
+function showToast({ kicker, title, desc, kind = "info", duration = 3600 }) {
   const wrap = document.getElementById("toast-stack");
   const el = document.createElement("div");
   el.className = `toast ${kind}`;
@@ -160,12 +133,12 @@ function typeQuote(speaker, text) {
   const txtEl = document.getElementById("quote-text");
   if (!spEl || !txtEl || text === state.lastQuoteText) return;
   state.lastQuoteText = text;
-  spEl.textContent = speaker || "COACH";
+  spEl.textContent = speaker || "QUOTE";
   if (state.typeTimer) clearInterval(state.typeTimer);
   let i = 0;
   txtEl.innerHTML = '<span class="blink-tri"> ▼</span>';
   state.typeTimer = setInterval(() => {
-    i += 2;
+    i += 3;
     if (i >= text.length) {
       txtEl.innerHTML = `${esc(text)}<span class="blink-tri"> ▼</span>`;
       clearInterval(state.typeTimer);
@@ -173,7 +146,7 @@ function typeQuote(speaker, text) {
     } else {
       txtEl.innerHTML = `${esc(text.slice(0, i))}<span class="blink-tri"> _</span>`;
     }
-  }, 18);
+  }, 16);
 }
 
 async function callApi(method, ...args) {
@@ -181,7 +154,29 @@ async function callApi(method, ...args) {
   return await window.pywebview.api[method](...args);
 }
 
-// -------------------- Render --------------------
+function applyPanelVisibility(settings) {
+  const showQ = settings.show_quotes_panel !== false;
+  const showCat = settings.show_mascot !== false;
+  const showSp = settings.show_spotify !== false;
+  const showRadar = settings.show_radar !== false;
+  const showTop = settings.show_top_apps !== false;
+
+  document.getElementById("panel-quotes").classList.toggle("hidden", !showQ);
+  document.getElementById("panel-mascot").classList.toggle("hidden", !showCat);
+  document.getElementById("panel-spotify").classList.toggle("hidden", !showSp);
+  document.getElementById("panel-radar").classList.toggle("hidden", !showRadar);
+  document.getElementById("panel-top-apps").classList.toggle("hidden", !showTop);
+
+  const bg = document.getElementById("bottom-grid");
+  bg.classList.toggle("single", (showRadar && !showTop) || (!showRadar && showTop));
+  bg.classList.toggle("hidden", !showRadar && !showTop);
+
+  document.querySelectorAll(".chip-tgl").forEach((b) => {
+    b.classList.toggle("active", settings[b.dataset.panel] !== false);
+  });
+  document.getElementById("panel-toggles").classList.toggle("hidden", state.activeTab !== "hud");
+}
+
 function renderAll(d) {
   if (!d) return;
   state.data = d;
@@ -192,25 +187,22 @@ function renderAll(d) {
   document.getElementById("sound-icon").textContent = state.soundEnabled ? "SFX" : "MUTE";
   document.getElementById("scanlines").classList.toggle("off", !settings.scanlines_enabled);
 
-  // Events
+  applyPanelVisibility(settings);
+
   if (Array.isArray(d.events)) {
     for (const ev of d.events) {
       if (ev.type === "idle_triggered") {
         SFX.idle();
-        if (settings.notifications_enabled) {
-          showToast({ kicker: "AFK ALERT", title: `Idle > ${ev.idle_limit}s — Paused`, desc: "Counting inactivity as unproductive.", kind: "idle" });
-        }
+        if (settings.notifications_enabled) showToast({ kicker: "AFK ALERT", title: `Idle > ${ev.idle_limit}s — Paused`, desc: "Counting inactivity as unproductive.", kind: "idle" });
       } else if (ev.type === "combo_up") {
         SFX.combo();
         FX.burst(window.innerWidth * 0.65, 50, 18);
-        if (settings.notifications_enabled) {
-          showToast({ kicker: "COMBO UP", title: `${ev.multiplier}x · ${ev.label}`, kind: "combo" });
-        }
+        if (settings.notifications_enabled) showToast({ kicker: "COMBO UP", title: `${ev.multiplier}x · ${ev.label}`, kind: "combo" });
       } else if (ev.type === "achievement" && ev.achievement) {
         const a = ev.achievement;
         SFX.achievement();
         FX.burst(window.innerWidth * 0.5, 140, 42);
-        showToast({ kicker: `ACHIEVEMENT // ${a.rarity}`, title: a.name, desc: `+${a.xp} XP  +${a.coins} G`, kind: "achievement", duration: 4800 });
+        showToast({ kicker: `ACHIEVEMENT // ${a.rarity}`, title: a.name, desc: `+${a.xp} XP · +${a.coins} G`, kind: "achievement", duration: 4800 });
       } else if (ev.type === "level_up") {
         SFX.levelUp();
         FX.burst(window.innerWidth * 0.5, window.innerHeight * 0.4, 56);
@@ -223,37 +215,33 @@ function renderAll(d) {
     }
   }
 
-  // Top Header
   document.getElementById("hud-level").textContent = `LV.${String(profile.level).padStart(2, "0")}`;
   document.getElementById("hud-rank").textContent = profile.rank;
   document.getElementById("hud-xp-text").textContent = `${profile.current_xp}/${profile.needed_xp}`;
   document.getElementById("hud-xp-bar").style.width = `${Math.min(100, profile.progress * 100)}%`;
   document.getElementById("hud-coins").textContent = profile.coins;
   document.getElementById("shop-coins").textContent = profile.coins;
-  document.getElementById("hud-streak").textContent = profile.current_streak_days;
+  document.getElementById("hud-streak").textContent = `${profile.current_streak_days}d`;
 
   const combo = (live && live.combo) || { multiplier: 1.0, label: "WARMING UP", progress: 0 };
   document.getElementById("hud-combo-mult").textContent = `${combo.multiplier.toFixed(combo.multiplier % 1 ? 2 : 1)}x`;
   document.getElementById("hud-combo-pill").classList.toggle("hot", combo.multiplier >= 1.5);
-
-  const wBtn = document.getElementById("btn-widget-toggle");
-  wBtn.classList.toggle("on", Boolean(settings.widget_enabled));
+  document.getElementById("btn-widget-toggle").classList.toggle("on", Boolean(settings.widget_enabled));
 
   const workMode = live ? Boolean(live.work_mode) : true;
   const modeBtn = document.getElementById("btn-mode-toggle");
   modeBtn.classList.toggle("mode-work", workMode);
   modeBtn.classList.toggle("mode-chill", !workMode);
   document.getElementById("power-label").textContent = workMode ? "LOCK" : "CHILL";
-
   document.getElementById("status-led").className = "status-led" + (!workMode ? " chill" : live && live.is_idle ? " idle" : "");
 
-  const readyQuests = (d.quests || []).filter((q) => q.completed && !q.claimed).length;
+  const readyQ = (d.quests || []).filter((q) => q.completed && !q.claimed).length;
   const qBadge = document.getElementById("quest-badge");
-  qBadge.textContent = readyQuests;
-  qBadge.classList.toggle("hidden", readyQuests === 0);
+  qBadge.textContent = readyQ;
+  qBadge.classList.toggle("hidden", readyQ === 0);
 
   const targetLbl = (live && live.target_monitor && live.target_monitor.label) || "MON 1";
-  document.getElementById("nav-mon-chip").textContent = settings.monitor_mode === "primary_only" ? `STAGE: ${targetLbl}` : "STAGE: ALL";
+  document.getElementById("nav-mon-chip").textContent = settings.monitor_mode === "primary_only" ? `${targetLbl} LOCK` : "ALL MONS";
 
   if (state.activeTab === "hud") renderHudTab(d);
   if (state.activeTab === "apps") renderAppsTab(d);
@@ -270,57 +258,40 @@ function renderHudTab(d) {
   const tracked = (live && live.tracked) || {};
   const combo = (live && live.combo) || { multiplier: 1.0, label: "WARMING UP", progress: 0 };
 
-  // RPG Motivational Quote Box
-  document.getElementById("quote-int-label").textContent = settings.quote_interval_sec || 25;
-  if (live && live.quote) {
-    typeQuote(live.quote.speaker, live.quote.text);
-  }
+  const poolSz = (live && live.quote_pool_size) || 42;
+  document.getElementById("quote-pool-info").innerHTML = `${poolSz} QUOTES · EVERY <span id="quote-int-label">${settings.quote_interval_sec || 25}</span>S`;
+  if (live && live.quote) typeQuote(live.quote.speaker, live.quote.text);
 
-  // Companion mood
   const compCard = document.getElementById("companion-card");
   const badge = document.getElementById("hero-state-badge");
   const dlg = document.getElementById("pet-dialogue");
   let mood = "active";
-  if (!workMode) {
-    mood = "chill"; badge.textContent = "CHILL"; badge.className = "state-tag chill mono";
-    dlg.textContent = "Tracking paused. Zero AFK penalty.";
-  } else if (isIdle) {
-    mood = "idle"; badge.textContent = "AFK!"; badge.className = "state-tag idle mono";
-    dlg.textContent = `Idle > ${settings.idle_threshold_sec}s. Move mouse to resume!`;
-  } else if (tracked.category === "unproductive") {
-    mood = "unprod"; badge.textContent = "UNPROD"; badge.className = "state-tag unprod mono";
-    dlg.textContent = `Distraction: ${tracked.app_name}. Back to work!`;
-  } else if (combo.multiplier >= 1.5) {
-    mood = "combo"; badge.textContent = `${combo.multiplier}x`; badge.className = "state-tag mono";
-    dlg.textContent = "Combo rolling! Don't break the chain.";
-  } else {
-    mood = "active"; badge.textContent = "ACTIVE"; badge.className = "state-tag mono";
-    dlg.textContent = tracked.app_name ? `Locked on ${tracked.app_name} (${tracked.monitor_label || "MON 1"}).` : "Monitor 1 locked.";
-  }
+  if (!workMode) { mood = "chill"; badge.textContent = "CHILL"; badge.className = "state-tag chill"; dlg.textContent = "Tracking paused. Zero AFK penalty."; }
+  else if (isIdle) { mood = "idle"; badge.textContent = "AFK!"; badge.className = "state-tag idle"; dlg.textContent = `Idle > ${settings.idle_threshold_sec}s — move your mouse to resume!`; }
+  else if (tracked.category === "unproductive") { mood = "unprod"; badge.textContent = "UNPROD"; badge.className = "state-tag unprod"; dlg.textContent = `Distraction: ${tracked.app_name}. Lock back in!`; }
+  else if (combo.multiplier >= 1.5) { mood = "combo"; badge.textContent = `${combo.multiplier}x HOT`; badge.className = "state-tag"; dlg.textContent = "Multiplier rolling! Protect the streak."; }
+  else { mood = "active"; badge.textContent = "LOCKED IN"; badge.className = "state-tag"; dlg.textContent = tracked.app_name ? `Clocking ${tracked.app_name} on ${tracked.monitor_label || "MON 1"}.` : "Monitor 1 locked."; }
   compCard.setAttribute("data-state", mood);
 
   document.getElementById("hero-productive-clock").textContent = fmtClock(today.productive_sec);
-
-  // Target Task
   document.getElementById("tracked-mon-label").textContent = tracked.monitor_label || "MON 1";
   document.getElementById("tracked-glyph").textContent = appCode(isIdle ? "IDLE" : tracked.app_name || "", tracked.process_name || "");
   document.getElementById("tracked-app-name").textContent = !workMode ? "CHILL MODE" : isIdle ? "IDLE / AFK" : (tracked.app_name || "Desktop / Empty");
-  document.getElementById("tracked-window-title").textContent = !workMode ? "Hit LOCK in top right when ready." : isIdle ? `${live.idle_seconds}s without input` : (tracked.title || "");
+  document.getElementById("tracked-window-title").textContent = !workMode ? "Click LOCK in top bar when ready." : isIdle ? `${live.idle_seconds}s without input` : (tracked.title || "");
 
   const effCat = !workMode ? "neutral" : isIdle ? "unproductive" : (tracked.category || "neutral");
   const catChip = document.getElementById("tracked-cat-chip");
-  catChip.className = `cat-badge mono cat-${effCat}`;
+  catChip.className = `cat-badge cat-${effCat}`;
   catChip.textContent = !workMode ? "PAUSED" : isIdle ? "AFK" : effCat.toUpperCase();
 
   const sec = live && live.secondary;
   document.getElementById("secondary-app-text").textContent = sec ? `${sec.app_name}${sec.is_foreground ? " (focused)" : ""}` : "No secondary window";
   document.getElementById("secondary-ignored-tag").classList.toggle("hidden", !sec || settings.monitor_mode !== "primary_only");
 
-  document.getElementById("combo-label").textContent = `COMBO // ${combo.label} (${fmtShort(combo.streak_sec || 0)})`;
+  document.getElementById("combo-label").textContent = `COMBO · ${combo.label} (${fmtShort(combo.streak_sec || 0)})`;
   document.getElementById("combo-mult-text").textContent = `${combo.multiplier}x XP`;
   document.getElementById("combo-bar").style.width = `${Math.round((combo.progress || 0) * 100)}%`;
 
-  // Idle meter
   const idleLimit = settings.idle_threshold_sec || 10;
   const idleSec = live ? Number(live.idle_seconds || 0) : 0;
   const idlePct = workMode ? Math.min(100, (idleSec / Math.max(1, idleLimit)) * 100) : 0;
@@ -330,39 +301,53 @@ function renderHudTab(d) {
   idleBlock.classList.toggle("danger", workMode && isIdle);
   idleFill.className = "meter-fill fill-idle" + (isIdle ? " danger" : idlePct >= 55 ? " warn" : "");
   idleFill.style.width = `${idlePct}%`;
-  document.getElementById("idle-status-text").textContent = !workMode ? "AFK SENSOR // STANDBY" : isIdle ? "AFK SENSOR // TRIGGERED" : "AFK SENSOR // OK";
+  document.getElementById("idle-status-text").textContent = !workMode ? "AFK · STANDBY" : isIdle ? "AFK · TRIGGERED!" : "AFK SENSOR";
   document.getElementById("idle-limit-badge").textContent = `${idleLimit}s`;
   document.getElementById("idle-elapsed-text").textContent = `${idleSec.toFixed(1)}s inactive`;
-  document.getElementById("idle-today-text").textContent = `AFK today: ${fmtMMSS(today.idle_sec)}`;
+  document.getElementById("idle-today-text").textContent = `AFK: ${fmtMMSS(today.idle_sec)}`;
 
-  // KPI strip
   document.getElementById("kpi-focus-score").textContent = `${today.focus_score}%`;
   document.getElementById("kpi-focus-bar").style.width = `${today.focus_score}%`;
   document.getElementById("kpi-unprod").textContent = fmtMMSS(today.unproductive_total_sec);
   document.getElementById("kpi-unprod-sub").textContent = `${fmtShort(today.idle_sec)} idle · ${fmtShort(today.unproductive_sec)} unprod`;
   const goalPct = Math.min(100, Math.round((today.productive_sec / Math.max(1, today.goal_sec)) * 100));
   document.getElementById("kpi-goal").textContent = `${goalPct}%`;
-  document.getElementById("kpi-goal-sub").textContent = `${Math.floor(today.productive_sec / 60)}m / ${Math.round(today.goal_sec / 60)}m`;
+  document.getElementById("kpi-goal-sub").textContent = `${Math.floor(today.productive_sec / 60)}m / ${Math.round(today.goal_sec / 60)}m target`;
   document.getElementById("kpi-xp").textContent = `+${Math.round(today.xp_earned)}`;
-  document.getElementById("kpi-coins-sub").textContent = `+${Math.round(today.coins_earned)} G banked`;
+  document.getElementById("kpi-coins-sub").textContent = `+${Math.round(today.coins_earned)} Gold earned`;
+
+  // Spotify Now Playing
+  const sp = (live && live.spotify) || { running: false, playing: false, artist: "", title: "" };
+  const spBar = document.getElementById("panel-spotify");
+  spBar.classList.toggle("playing", Boolean(sp.playing));
+  if (sp.playing) {
+    document.getElementById("sp-title").textContent = sp.title || sp.display;
+    document.getElementById("sp-artist").textContent = sp.artist || "Spotify";
+  } else if (sp.running) {
+    document.getElementById("sp-title").textContent = "Spotify paused";
+    document.getElementById("sp-artist").textContent = "Hit play to vibe while locking in";
+  } else {
+    document.getElementById("sp-title").textContent = "Spotify not running";
+    document.getElementById("sp-artist").textContent = "Open Spotify to show your live track here";
+  }
 
   document.getElementById("radar-mode-tag").textContent = settings.monitor_mode === "primary_only" ? "MON 1 LOCK" : "ALL MONS";
-  renderRadar(live);
+  if (settings.show_radar !== false) renderRadar(live);
 
-  const topWrap = document.getElementById("hud-top-apps");
-  const topApps = (d.apps || []).slice(0, 5);
-  topWrap.innerHTML = topApps.length
-    ? topApps.map((a) => `
-      <div class="app-bar-item">
-        <div class="app-bar-top">
-          <span class="app-bar-name"><span class="cat-dot ${a.category}"></span>${esc(a.app_name)}</span>
-          <span class="app-bar-time mono">${fmtShort(a.seconds)} (${a.pct}%)</span>
-        </div>
-        <div class="meter-frame sm">
-          <div class="meter-fill ${a.category === "productive" ? "fill-prod" : a.category === "unproductive" ? "fill-unprod" : "fill-neut"}" style="width:${Math.max(3, a.pct)}%"></div>
-        </div>
-      </div>`).join("")
-    : `<div class="empty-state mono">Clock time on Monitor 1 to populate apps.</div>`;
+  if (settings.show_top_apps !== false) {
+    const topWrap = document.getElementById("hud-top-apps");
+    const topApps = (d.apps || []).slice(0, 6);
+    topWrap.innerHTML = topApps.length
+      ? topApps.map((a) => `
+        <div class="app-bar-item">
+          <div class="app-bar-top">
+            <span class="app-bar-name"><span class="cat-dot ${a.category}"></span>${esc(a.app_name)}</span>
+            <span class="app-bar-time mono">${fmtShort(a.seconds)} (${a.pct}%)</span>
+          </div>
+          <div class="meter-frame sm"><div class="meter-fill ${a.category === "productive" ? "fill-prod" : a.category === "unproductive" ? "fill-unprod" : "fill-neut"}" style="width:${Math.max(3, a.pct)}%"></div></div>
+        </div>`).join("")
+      : `<div class="empty-state">Clock time on Monitor 1 to populate apps.</div>`;
+  }
 }
 
 function renderRadar(live) {
@@ -371,33 +356,23 @@ function renderRadar(live) {
   const mons = live.monitors;
   const targetDev = live.target_monitor ? live.target_monitor.device : mons[0].device;
   const wins = live.radar_windows || [];
-
-  const minX = Math.min(...mons.map((m) => m.left));
-  const minY = Math.min(...mons.map((m) => m.top));
-  const maxX = Math.max(...mons.map((m) => m.right));
-  const maxY = Math.max(...mons.map((m) => m.bottom));
-  const totalW = Math.max(1, maxX - minX);
-  const totalH = Math.max(1, maxY - minY);
-  const cw = wrap.clientWidth || 480;
-  const ch = wrap.clientHeight || 196;
-  const pad = 12;
+  const minX = Math.min(...mons.map((m) => m.left)), minY = Math.min(...mons.map((m) => m.top));
+  const maxX = Math.max(...mons.map((m) => m.right)), maxY = Math.max(...mons.map((m) => m.bottom));
+  const totalW = Math.max(1, maxX - minX), totalH = Math.max(1, maxY - minY);
+  const cw = wrap.clientWidth || 620, ch = wrap.clientHeight || 240, pad = 14;
   const scale = Math.min((cw - pad * 2) / totalW, (ch - pad * 2) / totalH);
-  const offX = (cw - totalW * scale) / 2;
-  const offY = (ch - totalH * scale) / 2;
+  const offX = (cw - totalW * scale) / 2, offY = (ch - totalH * scale) / 2;
 
   wrap.innerHTML = mons.map((m) => {
     const isTarget = m.device === targetDev;
-    const x = Math.round(offX + (m.left - minX) * scale);
-    const y = Math.round(offY + (m.top - minY) * scale);
-    const w = Math.round(m.width * scale);
-    const h = Math.round(m.height * scale);
-    const monWins = wins.filter((wn) => wn.monitor_device === m.device && !wn.is_self).reverse();
-    const winsHtml = monWins.map((wn) => {
+    const x = Math.round(offX + (m.left - minX) * scale), y = Math.round(offY + (m.top - minY) * scale);
+    const w = Math.round(m.width * scale), h = Math.round(m.height * scale);
+    const winsHtml = wins.filter((wn) => wn.monitor_device === m.device && !wn.is_self).reverse().map((wn) => {
       const wl = Math.max(0, Math.round((Math.max(wn.left, m.left) - m.left) * scale));
       const wt = Math.max(0, Math.round((Math.max(wn.top, m.top) - m.top) * scale));
       const wr = Math.min(w, Math.round((Math.min(wn.right, m.right) - m.left) * scale));
       const wb = Math.min(h, Math.round((Math.min(wn.bottom, m.bottom) - m.top) * scale));
-      return `<div class="radar-win ${wn.is_tracked ? "tracked" : wn.is_ignored ? "ignored" : ""}" style="left:${wl}px;top:${wt}px;width:${Math.max(10, wr - wl)}px;height:${Math.max(10, wb - wt)}px" title="${esc(wn.display_name)}"><span class="radar-win-lbl mono">${esc(wn.app_name)}</span></div>`;
+      return `<div class="radar-win ${wn.is_tracked ? "tracked" : wn.is_ignored ? "ignored" : ""}" style="left:${wl}px;top:${wt}px;width:${Math.max(12, wr - wl)}px;height:${Math.max(12, wb - wt)}px" title="${esc(wn.display_name)}"><span class="radar-win-lbl mono">${esc(wn.app_name)}</span></div>`;
     }).join("");
     return `<div class="radar-monitor ${isTarget ? "primary" : "secondary"}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><span class="radar-mon-label mono">${m.label} ${isTarget ? "LOCK" : "IGN"}</span>${winsHtml}</div>`;
   }).join("");
@@ -406,9 +381,8 @@ function renderRadar(live) {
 function renderAppsTab(d) {
   const ribbon = document.getElementById("timeline-ribbon");
   const blocks = d.timeline || [];
-  if (!blocks.length) {
-    ribbon.innerHTML = `<div style="padding:3px 8px;font-size:10px;color:var(--muted)" class="mono">Timeline paints live as you work.</div>`;
-  } else {
+  if (!blocks.length) ribbon.innerHTML = `<div style="padding:5px 10px;font-size:12px;color:var(--muted)">Timeline paints live as you work.</div>`;
+  else {
     const total = blocks.reduce((acc, b) => acc + Math.max(1, b.end_ts - b.start_ts), 0);
     ribbon.innerHTML = blocks.map((b) => {
       const dur = Math.max(1, b.end_ts - b.start_ts);
@@ -416,54 +390,44 @@ function renderAppsTab(d) {
       return `<div class="tl-seg ${cls}" style="flex:${Math.max(0.5, (dur / total) * 100)}" title="${esc(b.app_name)} (${fmtShort(dur)})"></div>`;
     }).join("");
   }
-
   const query = (document.getElementById("apps-search").value || "").toLowerCase();
   const filt = document.getElementById("apps-filter").value;
-  const rows = (d.apps || []).filter((a) => {
-    if (filt !== "all" && a.category !== filt) return false;
-    if (query && !`${a.app_name} ${a.process_name} ${a.site_label}`.toLowerCase().includes(query)) return false;
-    return true;
-  });
-  const wrap = document.getElementById("apps-full-list");
-  wrap.innerHTML = rows.length
+  const rows = (d.apps || []).filter((a) => (filt === "all" || a.category === filt) && (!query || `${a.app_name} ${a.process_name} ${a.site_label}`.toLowerCase().includes(query)));
+  document.getElementById("apps-full-list").innerHTML = rows.length
     ? rows.map((a) => {
         const isIdle = a.app_key === "__idle__";
         return `<div class="app-row">
           <div><div class="app-row-name">[${esc(appCode(a.app_name, a.process_name))}] ${esc(a.app_name)}</div><div class="app-row-proc mono">${esc(isIdle ? "Inactivity > limit" : a.process_name || "System")}</div></div>
-          <div class="mono c-muted" style="font-size:10px">${esc(a.monitor_label)}</div>
+          <div class="mono c-muted">${esc(a.monitor_label)}</div>
           <div class="meter-frame sm"><div class="meter-fill ${a.category === "productive" ? "fill-prod" : a.category === "unproductive" ? "fill-unprod" : "fill-neut"}" style="width:${Math.max(3, a.pct)}%"></div></div>
-          <div class="mono" style="font-size:11px;text-align:right;font-weight:800">${fmtShort(a.seconds)}</div>
-          <div class="cat-switcher">${isIdle ? `<span class="cat-badge cat-unproductive mono">AUTO AFK</span>` : ["productive", "neutral", "unproductive"].map((c) => `<button class="cat-btn ${c} ${a.category === c ? "active" : ""}" data-key="${esc(a.app_key)}" data-proc="${esc(a.process_name)}" data-site="${esc(a.site_label)}" data-name="${esc(a.app_name)}" data-cat="${c}">${c === "productive" ? "PROD" : c === "neutral" ? "NEUT" : "UNPR"}</button>`).join("")}</div>
+          <div class="mono" style="text-align:right;font-weight:800">${fmtShort(a.seconds)}</div>
+          <div class="cat-switcher">${isIdle ? `<span class="cat-badge cat-unproductive">AUTO AFK</span>` : ["productive", "neutral", "unproductive"].map((c) => `<button class="cat-btn ${c} ${a.category === c ? "active" : ""}" data-key="${esc(a.app_key)}" data-proc="${esc(a.process_name)}" data-site="${esc(a.site_label)}" data-name="${esc(a.app_name)}" data-cat="${c}">${c === "productive" ? "PROD" : c === "neutral" ? "NEUT" : "UNPR"}</button>`).join("")}</div>
         </div>`;
       }).join("")
-    : `<div class="empty-state mono">No matching apps logged today.</div>`;
+    : `<div class="empty-state">No matching apps logged today.</div>`;
 }
 
 function renderQuestsTab(d) {
   document.getElementById("quests-grid").innerHTML = (d.quests || []).map((q) => `
     <div class="quest-card ${q.completed && !q.claimed ? "ready" : ""} ${q.claimed ? "claimed" : ""}">
       <div class="quest-top">
-        <div><div class="quest-title">${esc(q.title)}</div><div class="quest-desc mono">${esc(q.desc)}</div></div>
-        <div class="quest-reward mono">+${q.xp}XP +${q.coins}G</div>
+        <div><div class="quest-title">${esc(q.title)}</div><div class="quest-desc">${esc(q.desc)}</div></div>
+        <div class="quest-reward mono">+${q.xp}XP · +${q.coins}G</div>
       </div>
       <div class="meter-frame"><div class="meter-fill fill-xp" style="width:${q.pct}%"></div></div>
       <div class="quest-foot">
-        <span class="mono c-muted" style="font-size:10px;font-weight:700">${q.pct}%</span>
-        ${q.claimed ? `<span class="mono c-good" style="font-size:10px;font-weight:800">CLAIMED</span>` : `<button class="arc-btn btn-primary btn-mini btn-claim-quest" data-qid="${q.quest_id}" ${q.completed ? "" : "disabled"}>${q.completed ? "CLAIM" : "ACTIVE"}</button>`}
+        <span class="mono c-muted">${q.pct}%</span>
+        ${q.claimed ? `<span class="c-good" style="font-weight:800">CLAIMED</span>` : `<button class="arc-btn btn-primary btn-mini btn-claim-quest" data-qid="${q.quest_id}" ${q.completed ? "" : "disabled"}>${q.completed ? "CLAIM" : "ACTIVE"}</button>`}
       </div>
     </div>`).join("");
-
   const achs = d.achievements || [];
   document.getElementById("ach-counter").textContent = `${achs.filter((a) => a.unlocked).length}/${achs.length}`;
   document.getElementById("achievements-grid").innerHTML = achs.map((a) => `
     <div class="ach-card ${a.unlocked ? "unlocked" : "locked"} ${a.rarity}">
-      <div class="ach-top">
-        <span class="ach-name pixel">${a.unlocked ? "★ " : ""}${esc(a.name)}</span>
-        <span class="rarity-tag ${a.rarity} mono">${a.rarity}</span>
-      </div>
-      <div class="ach-desc mono">${esc(a.desc)}</div>
+      <div class="ach-top"><span class="ach-name pixel">${a.unlocked ? "★ " : ""}${esc(a.name)}</span><span class="rarity-tag ${a.rarity}">${a.rarity}</span></div>
+      <div class="ach-desc">${esc(a.desc)}</div>
       <div class="meter-frame sm"><div class="meter-fill ${a.unlocked ? "fill-prod" : "fill-accent"}" style="width:${a.pct}%"></div></div>
-      <div class="ach-meta mono"><span>+${a.xp}XP +${a.coins}G</span><span>${a.unlocked ? "DONE" : `${Math.round(a.pct)}%`}</span></div>
+      <div class="ach-meta mono"><span>+${a.xp}XP · +${a.coins}G</span><span>${a.unlocked ? "DONE" : `${Math.round(a.pct)}%`}</span></div>
     </div>`).join("");
 }
 
@@ -472,28 +436,17 @@ function renderShopTab(d) {
   document.getElementById("rewards-grid").innerHTML = (d.rewards || []).map((r) => `
     <div class="reward-card">
       <div class="reward-name">${esc(r.name)}</div>
-      <div class="reward-desc mono">${esc(r.description)}</div>
+      <div class="reward-desc">${esc(r.description)}</div>
       <div class="reward-foot">
         <span class="reward-cost mono">${r.cost} G</span>
-        <div style="display:flex;gap:5px">
-          ${!r.builtin ? `<button class="arc-btn btn-mini btn-del-reward" data-rid="${esc(r.id)}">X</button>` : ""}
-          <button class="arc-btn btn-primary btn-mini btn-redeem" data-rid="${esc(r.id)}" ${coins < r.cost ? "disabled" : ""}>BUY</button>
-        </div>
+        <div style="display:flex;gap:6px">${!r.builtin ? `<button class="arc-btn btn-mini btn-del-reward" data-rid="${esc(r.id)}">X</button>` : ""}<button class="arc-btn btn-primary btn-mini btn-redeem" data-rid="${esc(r.id)}" ${coins < r.cost ? "disabled" : ""}>BUY</button></div>
       </div>
     </div>`).join("");
-
-  const unlocked = d.profile.unlocked_themes || [];
-  const active = d.settings.active_theme;
+  const unlocked = d.profile.unlocked_themes || [], active = d.settings.active_theme;
   document.getElementById("themes-grid").innerHTML = (d.themes || []).map((t) => {
-    const owned = unlocked.includes(t.id);
-    const isAct = active === t.id;
-    return `<div class="theme-card ${isAct ? "active" : ""}" data-tid="${t.id}">
-      <div class="theme-swatches">${t.preview.map((c) => `<span style="background:${c}"></span>`).join("")}</div>
-      <div class="theme-name mono">${esc(t.name)}</div>
-      <div class="theme-btn-lbl mono">${isAct ? "EQUIPPED" : owned ? "USE" : `${t.cost} G`}</div>
-    </div>`;
+    const owned = unlocked.includes(t.id), isAct = active === t.id;
+    return `<div class="theme-card ${isAct ? "active" : ""}" data-tid="${t.id}"><div class="theme-swatches">${t.preview.map((c) => `<span style="background:${c}"></span>`).join("")}</div><div class="theme-name">${esc(t.name)}</div><div class="theme-btn-lbl">${isAct ? "EQUIPPED" : owned ? "USE" : `${t.cost} G`}</div></div>`;
   }).join("");
-
   const reds = d.redemptions || [];
   document.getElementById("redemptions-list").innerHTML = reds.length
     ? reds.map((r) => `<div class="redemption-row"><span>${esc(r.reward_name)}</span><span class="c-gold">-${r.cost}G</span><span class="c-muted">${esc(r.redeemed_at.replace("T", " ").slice(0, 16))}</span></div>`).join("")
@@ -506,18 +459,8 @@ function renderHistoryTab(d) {
   document.getElementById("chart-7d").innerHTML = hist.map((day) => {
     const tot = day.productive_sec + day.neutral_sec + day.unproductive_sec + day.idle_sec;
     const p = (v) => `${(v / maxTot) * 100}%`;
-    return `<div class="chart-col" title="${day.date}: ${fmtShort(day.productive_sec)} prod / ${fmtShort(day.idle_sec)} afk">
-      <div class="chart-val mono">${fmtShort(tot)}</div>
-      <div class="chart-stack">
-        <div class="stack-seg idle" style="height:${p(day.idle_sec)}"></div>
-        <div class="stack-seg unprod" style="height:${p(day.unproductive_sec)}"></div>
-        <div class="stack-seg neut" style="height:${p(day.neutral_sec)}"></div>
-        <div class="stack-seg prod" style="height:${p(day.productive_sec)}"></div>
-      </div>
-      <div class="chart-day mono">${day.label}</div>
-    </div>`;
+    return `<div class="chart-col"><div class="chart-val mono">${fmtShort(tot)}</div><div class="chart-stack"><div class="stack-seg idle" style="height:${p(day.idle_sec)}"></div><div class="stack-seg unprod" style="height:${p(day.unproductive_sec)}"></div><div class="stack-seg neut" style="height:${p(day.neutral_sec)}"></div><div class="stack-seg prod" style="height:${p(day.productive_sec)}"></div></div><div class="chart-day">${day.label}</div></div>`;
   }).join("");
-
   const p = d.profile;
   document.getElementById("lifetime-stats").innerHTML = `
     <div class="life-box"><div class="life-lbl">TOTAL FOCUS</div><div class="life-val">${fmtShort(p.total_productive_sec)}</div></div>
@@ -526,11 +469,10 @@ function renderHistoryTab(d) {
     <div class="life-box"><div class="life-lbl">BEST STREAK</div><div class="life-val c-good">${p.best_streak_days}d</div></div>
     <div class="life-box"><div class="life-lbl">TOTAL XP</div><div class="life-val">${Math.round(p.total_xp)}</div></div>
     <div class="life-box"><div class="life-lbl">RUNS</div><div class="life-val">${p.sessions_completed}</div></div>`;
-
   const sessions = d.sessions || [];
   document.getElementById("sessions-list").innerHTML = sessions.length
     ? sessions.map((s) => `<div class="session-row"><span>${esc((s.ended_at || "").replace("T", " ").slice(5, 16))}</span><span class="c-good">${fmtShort(s.productive_sec)}</span><span class="c-danger">${fmtShort(s.idle_sec)} AFK</span><span class="c-gold">+${Math.round(s.xp_earned)}XP</span></div>`).join("")
-    : `<div class="empty-state mono">Toggle CHILL mode to save your first run summary.</div>`;
+    : `<div class="empty-state">Toggle CHILL mode to log your first run summary.</div>`;
 }
 
 let configInit = false;
@@ -546,15 +488,17 @@ function syncConfigForm(d) {
   if (mons.length && monSel.options.length !== mons.length + 1) {
     monSel.innerHTML = `<option value="">Auto-detect Windows Primary Monitor</option>` + mons.map((m) => `<option value="${esc(m.device)}">${m.label} (${m.width}×${m.height})${m.is_primary ? " — Primary" : ""}</option>`).join("");
   }
-
   if (configInit) return;
   configInit = true;
   document.getElementById("cfg-idle-slider").value = Math.min(300, idleVal);
   document.getElementById("cfg-idle-input").value = idleVal;
   document.getElementById("cfg-retro-idle").checked = Boolean(s.retroactive_idle);
+  document.getElementById("cfg-widget-cat").checked = Boolean(s.widget_cat !== false);
   document.getElementById("cfg-widget-quotes").checked = Boolean(s.widget_quotes !== false);
+  document.getElementById("cfg-widget-spotify").checked = Boolean(s.widget_spotify !== false);
   document.getElementById("cfg-desktop-popups").checked = Boolean(s.desktop_popups !== false);
   document.getElementById("cfg-close-tray").checked = Boolean(s.close_to_tray !== false);
+  document.getElementById("cfg-online-quotes").checked = Boolean(s.fetch_online_quotes !== false);
   document.getElementById("cfg-quote-int").value = Number(s.quote_interval_sec || 25);
   document.getElementById("cfg-monitor-mode").value = s.monitor_mode || "primary_only";
   monSel.value = s.primary_monitor_device || "";
@@ -571,6 +515,7 @@ async function saveSetting(patch, msg) {
   const res = await callApi("update_settings", patch);
   if (res && res.ok && state.data) {
     state.data.settings = res.settings;
+    applyPanelVisibility(res.settings);
     syncConfigForm(state.data);
     if (msg) showToast({ kicker: "SAVED", title: msg, duration: 1800 });
   }
@@ -590,11 +535,7 @@ async function poll() {
   try {
     const data = await callApi("get_state");
     if (data) renderAll(data);
-  } catch (e) {
-    console.error(e);
-  } finally {
-    state.polling = false;
-  }
+  } catch (e) { console.error(e); } finally { state.polling = false; }
 }
 
 function bindEvents() {
@@ -605,37 +546,56 @@ function bindEvents() {
     document.getElementById("idle-config-card").scrollIntoView({ behavior: "smooth", block: "center" });
   });
 
+  // Hideable panel chips & close X buttons
+  document.querySelectorAll(".chip-tgl").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      SFX.click();
+      const key = btn.dataset.panel;
+      const cur = state.data && state.data.settings ? state.data.settings[key] !== false : true;
+      saveSetting({ [key]: !cur });
+    });
+  });
+  document.querySelectorAll("[data-hide-panel]").forEach((btn) => {
+    btn.addEventListener("click", () => { SFX.click(); saveSetting({ [btn.dataset.hidePanel]: false }); });
+  });
+
+  // Spotify media buttons
+  document.querySelectorAll("[data-media]").forEach((btn) => {
+    btn.addEventListener("click", () => { SFX.click(); callApi("media_control", btn.dataset.media); });
+  });
+
+  // Quotes
   document.getElementById("btn-next-quote").addEventListener("click", async () => {
     SFX.click();
     const q = await callApi("next_quote");
     if (q) typeQuote(q.speaker, q.text);
   });
+  const doFetchQuotes = async () => {
+    SFX.coin();
+    await callApi("fetch_quotes");
+    showToast({ kicker: "QUOTES", title: "Fetching fresh quotes from the web!", desc: "Will auto-merge & cache offline." });
+  };
+  document.getElementById("btn-fetch-quotes").addEventListener("click", doFetchQuotes);
+  document.getElementById("btn-fetch-quotes-cfg").addEventListener("click", doFetchQuotes);
 
+  // Header controls
   document.getElementById("btn-widget-toggle").addEventListener("click", async () => {
     SFX.click();
     const res = await callApi("toggle_widget", null);
-    if (res && res.ok) {
-      showToast({ kicker: "MINI HUD", title: res.widget_enabled ? "Overlay ON — Drag it anywhere!" : "Overlay Hidden", duration: 2000 });
-      poll();
-    }
+    if (res && res.ok) { showToast({ kicker: "MINI HUD", title: res.widget_enabled ? "Overlay ON — Drag & resize corner!" : "Overlay Hidden" }); poll(); }
   });
-
   document.getElementById("btn-sound").addEventListener("click", async () => {
-    const next = !state.soundEnabled;
-    state.soundEnabled = next;
+    const next = !state.soundEnabled; state.soundEnabled = next;
     if (next) SFX.click();
     await saveSetting({ sound_enabled: next });
     document.getElementById("cfg-sound").checked = next;
     document.getElementById("sound-icon").textContent = next ? "SFX" : "MUTE";
   });
-
   document.getElementById("btn-mode-toggle").addEventListener("click", async () => {
     const res = await callApi("toggle_work_mode", null);
     if (!res) return;
-    if (res.work_mode) {
-      SFX.toggleOn();
-      showToast({ kicker: "LOCKED", title: "Tracking Started" });
-    } else {
+    if (res.work_mode) { SFX.toggleOn(); showToast({ kicker: "LOCKED", title: "Tracking Started" }); }
+    else {
       SFX.toggleOff();
       if (res.summary && res.summary.productive_sec + res.summary.idle_sec >= 5) {
         document.getElementById("sum-grade").textContent = res.summary.grade || "C";
@@ -647,9 +607,7 @@ function bindEvents() {
         document.getElementById("sum-app").textContent = res.summary.top_app || "—";
         document.getElementById("summary-modal").classList.remove("hidden");
         FX.burst(window.innerWidth * 0.5, window.innerHeight * 0.35, 32);
-      } else {
-        showToast({ kicker: "CHILL MODE", title: "Tracking Paused" });
-      }
+      } else showToast({ kicker: "CHILL MODE", title: "Tracking Paused" });
     }
     poll();
   });
@@ -664,47 +622,32 @@ function bindEvents() {
   document.getElementById("btn-peek-mon1").addEventListener("click", async () => {
     SFX.click();
     const res = await callApi("peek_monitor");
-    if (res && res.ok && res.image) {
-      document.getElementById("peek-img").src = res.image;
-      document.getElementById("peek-drawer").classList.remove("hidden");
-    } else showToast({ kicker: "ERROR", title: "Could not capture Monitor 1", kind: "idle" });
+    if (res && res.ok && res.image) { document.getElementById("peek-img").src = res.image; document.getElementById("peek-drawer").classList.remove("hidden"); }
+    else showToast({ kicker: "ERROR", title: "Could not capture Monitor 1", kind: "idle" });
   });
   document.getElementById("btn-close-peek").addEventListener("click", () => document.getElementById("peek-drawer").classList.add("hidden"));
 
   document.getElementById("apps-search").addEventListener("input", () => state.data && renderAppsTab(state.data));
   document.getElementById("apps-filter").addEventListener("change", () => state.data && renderAppsTab(state.data));
   document.getElementById("apps-full-list").addEventListener("click", async (e) => {
-    const btn = e.target.closest(".cat-btn");
-    if (!btn) return;
+    const btn = e.target.closest(".cat-btn"); if (!btn) return;
     SFX.click();
     await callApi("set_app_category", btn.dataset.key, btn.dataset.proc, btn.dataset.site, btn.dataset.name, btn.dataset.cat);
     poll();
   });
 
   document.getElementById("quests-grid").addEventListener("click", async (e) => {
-    const btn = e.target.closest(".btn-claim-quest");
-    if (!btn || btn.disabled) return;
+    const btn = e.target.closest(".btn-claim-quest"); if (!btn || btn.disabled) return;
     const res = await callApi("claim_quest", btn.dataset.qid);
-    if (res && res.ok) {
-      SFX.coin();
-      const r = btn.getBoundingClientRect();
-      FX.burst(r.left + r.width / 2, r.top, 22);
-      showToast({ kicker: "QUEST CLEAR", title: `+${res.xp} XP · +${res.coins} G`, kind: "achievement" });
-      poll();
-    }
+    if (res && res.ok) { SFX.coin(); showToast({ kicker: "QUEST CLEAR", title: `+${res.xp} XP · +${res.coins} G`, kind: "achievement" }); poll(); }
   });
 
   document.getElementById("rewards-grid").addEventListener("click", async (e) => {
     const del = e.target.closest(".btn-del-reward");
     if (del) { await callApi("delete_custom_reward", del.dataset.rid); poll(); return; }
-    const btn = e.target.closest(".btn-redeem");
-    if (!btn || btn.disabled) return;
+    const btn = e.target.closest(".btn-redeem"); if (!btn || btn.disabled) return;
     const res = await callApi("redeem_reward", btn.dataset.rid);
-    if (res && res.ok) {
-      SFX.coin();
-      showToast({ kicker: "PURCHASED", title: res.name, desc: `-${res.cost} G`, kind: "combo" });
-      poll();
-    }
+    if (res && res.ok) { SFX.coin(); showToast({ kicker: "PURCHASED", title: res.name, desc: `-${res.cost} G`, kind: "combo" }); poll(); }
   });
 
   document.getElementById("custom-reward-form").addEventListener("submit", async (e) => {
@@ -714,17 +657,10 @@ function bindEvents() {
   });
 
   document.getElementById("themes-grid").addEventListener("click", async (e) => {
-    const card = e.target.closest(".theme-card");
-    if (!card) return;
+    const card = e.target.closest(".theme-card"); if (!card) return;
     const res = await callApi("select_theme", card.dataset.tid);
-    if (res && res.ok) {
-      SFX.coin();
-      document.documentElement.setAttribute("data-theme", res.theme_id);
-      poll();
-    } else if (res) {
-      SFX.idle();
-      showToast({ kicker: "LOCKED", title: res.error, kind: "idle" });
-    }
+    if (res && res.ok) { SFX.coin(); document.documentElement.setAttribute("data-theme", res.theme_id); poll(); }
+    else if (res) { SFX.idle(); showToast({ kicker: "LOCKED", title: res.error, kind: "idle" }); }
   });
 
   document.getElementById("btn-export-csv").addEventListener("click", async () => {
@@ -732,7 +668,6 @@ function bindEvents() {
     if (res && res.ok) { SFX.coin(); showToast({ kicker: "EXPORTED", title: "Saved CSV", desc: res.path }); }
   });
 
-  // Options
   const applyIdle = async (val) => {
     const v = Math.max(3, Math.min(600, Math.round(Number(val) || 10)));
     document.getElementById("cfg-idle-slider").value = Math.min(300, v);
@@ -740,22 +675,19 @@ function bindEvents() {
     document.getElementById("cfg-idle-readout").textContent = `${v} sec`;
     await saveSetting({ idle_threshold_sec: v }, `Idle timeout: ${v}s`);
   };
-  document.getElementById("idle-presets").addEventListener("click", (e) => {
-    const b = e.target.closest(".preset-btn");
-    if (b) { SFX.click(); applyIdle(b.dataset.sec); }
-  });
-  document.getElementById("cfg-idle-slider").addEventListener("input", (e) => {
-    document.getElementById("cfg-idle-input").value = e.target.value;
-    document.getElementById("cfg-idle-readout").textContent = `${e.target.value} sec`;
-  });
+  document.getElementById("idle-presets").addEventListener("click", (e) => { const b = e.target.closest(".preset-btn"); if (b) { SFX.click(); applyIdle(b.dataset.sec); } });
+  document.getElementById("cfg-idle-slider").addEventListener("input", (e) => { document.getElementById("cfg-idle-input").value = e.target.value; document.getElementById("cfg-idle-readout").textContent = `${e.target.value} sec`; });
   document.getElementById("cfg-idle-slider").addEventListener("change", (e) => applyIdle(e.target.value));
   document.getElementById("cfg-idle-input").addEventListener("change", (e) => applyIdle(e.target.value));
 
   document.getElementById("cfg-retro-idle").addEventListener("change", (e) => saveSetting({ retroactive_idle: e.target.checked }));
   document.getElementById("cfg-widget").addEventListener("change", (e) => callApi("toggle_widget", e.target.checked).then(poll));
+  document.getElementById("cfg-widget-cat").addEventListener("change", (e) => saveSetting({ widget_cat: e.target.checked }, e.target.checked ? "Widget cat ON" : "Widget cat OFF"));
   document.getElementById("cfg-widget-quotes").addEventListener("change", (e) => saveSetting({ widget_quotes: e.target.checked }, e.target.checked ? "Overlay quotes ON" : "Overlay quotes OFF"));
+  document.getElementById("cfg-widget-spotify").addEventListener("change", (e) => saveSetting({ widget_spotify: e.target.checked }));
   document.getElementById("cfg-desktop-popups").addEventListener("change", (e) => saveSetting({ desktop_popups: e.target.checked }));
   document.getElementById("cfg-close-tray").addEventListener("change", (e) => saveSetting({ close_to_tray: e.target.checked }));
+  document.getElementById("cfg-online-quotes").addEventListener("change", (e) => saveSetting({ fetch_online_quotes: e.target.checked }));
   document.getElementById("cfg-quote-int").addEventListener("change", (e) => saveSetting({ quote_interval_sec: Number(e.target.value) || 25 }, "Quote speed updated"));
   document.getElementById("cfg-monitor-mode").addEventListener("change", (e) => saveSetting({ monitor_mode: e.target.value }, "Monitor mode updated"));
   document.getElementById("cfg-primary-monitor").addEventListener("change", (e) => saveSetting({ primary_monitor_device: e.target.value }, "Main monitor updated"));
@@ -778,25 +710,12 @@ function bindEvents() {
   });
   document.getElementById("btn-reset-today").addEventListener("click", async () => {
     if (!confirm("Reset today's stats and timeline?")) return;
-    await callApi("reset_today");
-    poll();
+    await callApi("reset_today"); poll();
   });
 
-  // Pause UI polling immediately when hidden in tray (saves CPU!)
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) poll();
-  });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 }
 
-function boot() {
-  FX.init();
-  bindEvents();
-  poll();
-  state.pollTimer = setInterval(poll, 1000);
-}
-
+function boot() { FX.init(); bindEvents(); poll(); setInterval(poll, 1000); }
 if (window.pywebview) boot();
-else {
-  window.addEventListener("pywebviewready", boot);
-  setTimeout(() => { if (!window.pywebview) boot(); }, 800);
-}
+else { window.addEventListener("pywebviewready", boot); setTimeout(() => { if (!window.pywebview) boot(); }, 800); }

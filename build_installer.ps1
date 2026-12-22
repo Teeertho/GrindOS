@@ -34,4 +34,4 @@ New-Item -ItemType Directory -Force -Path "$PSScriptRoot\release" | Out-Null
 & $iscc "$PSScriptRoot\installer\GrindOS.iss"
 
 Pop-Location
-Write-Host "`nDone! Installer ready at: $PSScriptRoot\release\GrindOS-Setup-v1.2.0.exe" -ForegroundColor Green
+Write-Host "`nDone! Installer ready at: $PSScriptRoot\release\GrindOS-Setup-v1.3.0.exe" -ForegroundColor Green

@@ -128,7 +128,11 @@ FRIENDLY_APP_NAMES = {
     "blender.exe": "Blender",
     "code.exe": "VS Code",
     "cursor.exe": "Cursor IDE",
+    "antigravity.exe": "Antigravity",
+    "antigravity ide.exe": "Antigravity IDE",
     "windsurf.exe": "Windsurf",
+    "zed.exe": "Zed Editor",
+    "warp.exe": "Warp Terminal",
     "pycharm64.exe": "PyCharm",
     "idea64.exe": "IntelliJ IDEA",
     "webstorm64.exe": "WebStorm",
@@ -724,6 +728,75 @@ class Win32Tracker:
             "radar_windows": radar_windows,
             "monitor_mode": monitor_mode,
         }
+
+    def get_spotify_status(self) -> Dict[str, Any]:
+        """
+        Zero-dependency Spotify now-playing detector via Spotify's Win32 main window title.
+        When Spotify plays music, its window title is 'Artist - Song Title'.
+        When paused/idle, it reads 'Spotify Free', 'Spotify Premium', or 'Spotify'.
+        """
+        result: Dict[str, Any] = {
+            "running": False,
+            "playing": False,
+            "artist": "",
+            "title": "",
+            "display": "",
+        }
+        found_titles: List[str] = []
+
+        def cb(hwnd, lparam):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            title = _get_window_title(int(hwnd))
+            if not title:
+                return True
+            pid_dw = wintypes.DWORD(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid_dw))
+            pname = self._get_cached_proc_name(int(pid_dw.value))
+            if pname.lower() == "spotify.exe":
+                found_titles.append(title)
+            return True
+
+        try:
+            user32.EnumWindows(WndEnumProc(cb), 0)
+        except Exception:
+            return result
+
+        if not found_titles:
+            return result
+
+        result["running"] = True
+        idle_titles = {"spotify", "spotify free", "spotify premium", "drag", "advertisement"}
+        for t in found_titles:
+            low = t.strip().lower()
+            if low in idle_titles:
+                continue
+            if " - " in t:
+                artist, song = t.split(" - ", 1)
+                result["playing"] = True
+                result["artist"] = artist.strip()
+                result["title"] = song.strip()
+                result["display"] = t.strip()
+                return result
+        return result
+
+    def media_control(self, action: str) -> bool:
+        """Send global media key for Spotify / Windows media control."""
+        VK_MAP = {
+            "prev": 0xB1,      # VK_MEDIA_PREV_TRACK
+            "play_pause": 0xB3,  # VK_MEDIA_PLAY_PAUSE
+            "next": 0xB0,      # VK_MEDIA_NEXT_TRACK
+        }
+        vk = VK_MAP.get(action)
+        if not vk:
+            return False
+        KEYEVENTF_KEYUP = 0x0002
+        try:
+            user32.keybd_event(vk, 0, 0, 0)
+            user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+            return True
+        except Exception:
+            return False
 
     def capture_monitor_preview(self, monitor_device: str = "", max_width: int = 480) -> Optional[str]:
         """On-demand ephemeral Monitor 1 snapshot as JPEG data URL (never written to disk)."""

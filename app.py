@@ -27,7 +27,7 @@ sys.path.insert(0, str(BASE_DIR))
 
 from database import GrindDatabase, combo_info, level_progress
 from overlays import MiniHudWidget, TrophyPopup
-from quotes import CHILL_QUOTES, IDLE_QUOTES, WORK_QUOTES
+from quotes import QuoteManager
 from tracker import Win32Tracker
 from tray import SystemTray
 
@@ -99,11 +99,12 @@ class SessionStats:
 class GrindEngine:
     """Coordinates background Win32 polling, idle threshold logic, and DB persistence."""
 
-    def __init__(self, db: GrindDatabase, tracker: Win32Tracker, widget: Optional[MiniHudWidget] = None, popup: Optional[TrophyPopup] = None):
+    def __init__(self, db: GrindDatabase, tracker: Win32Tracker, widget: Optional[MiniHudWidget] = None, popup: Optional[TrophyPopup] = None, quotes: Optional[QuoteManager] = None):
         self.db = db
         self.tracker = tracker
         self.widget = widget
         self.popup = popup
+        self.quotes = quotes or QuoteManager(EXPORT_DIR / "quotes_cache.json")
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -120,6 +121,7 @@ class GrindEngine:
         self._tick_count: int = 0
         self._quote_idx: int = 0
         self._last_quote_swap: float = time.monotonic()
+        self._spotify_cache: Dict[str, Any] = {"running": False, "playing": False, "artist": "", "title": "", "display": ""}
         self.session = SessionStats()
 
         self._live_state: Dict[str, Any] = {}
@@ -186,18 +188,14 @@ class GrindEngine:
             return self._current_quote_locked()
 
     def _current_quote_locked(self) -> Dict[str, str]:
-        if not self.work_mode:
-            pool = CHILL_QUOTES
-        elif self.is_idle:
-            pool = IDLE_QUOTES
-        else:
-            pool = WORK_QUOTES
-        speaker, text = pool[self._quote_idx % len(pool)]
-        return {"speaker": speaker, "text": text}
+        mode = "chill" if not self.work_mode else "work"
+        return self.quotes.get_quote(self._quote_idx, mode=mode, is_idle=self.is_idle)
 
     def _tick(self, dt_sec: float, now_ts: float):
         self._tick_count += 1
         should_check_ach = (self._tick_count % 5 == 0)
+        if self._tick_count == 1 or (self._tick_count % 2 == 0):
+            self._spotify_cache = self.tracker.get_spotify_status()
         settings = self.db.get_settings()
         quote_interval = max(8.0, float(settings.get("quote_interval_sec", 25)))
         if (time.monotonic() - self._last_quote_swap) >= quote_interval:
@@ -419,6 +417,8 @@ class GrindEngine:
                 "xp_tick": round(xp_gain, 2),
                 "combo": cinfo_now,
                 "quote": quote_now,
+                "quote_pool_size": len(self.quotes._pool),
+                "spotify": dict(self._spotify_cache),
                 "tracked": {
                     "app_key": app_key,
                     "app_name": app_name,
@@ -463,7 +463,12 @@ class GrindEngine:
                     "combo_mult": cinfo_now["multiplier"],
                     "monitor_label": mon_label,
                     "show_quote": bool(settings.get("widget_quotes", True)),
+                    "show_cat": bool(settings.get("widget_cat", True)),
+                    "show_spotify": bool(settings.get("widget_spotify", True)),
                     "quote": quote_now["text"],
+                    "quote_speaker": quote_now["speaker"],
+                    "spotify_playing": bool(self._spotify_cache.get("playing")),
+                    "spotify_display": str(self._spotify_cache.get("display", "")),
                 })
 
     def toggle_work_mode(self, target: Optional[bool] = None) -> Dict[str, Any]:
@@ -542,9 +547,11 @@ class GrindAPI:
         new_settings = self.db.update_settings(updates or {})
         if self.widget and "widget_enabled" in (updates or {}):
             self.widget.set_visible(bool(new_settings.get("widget_enabled")))
-        if self.widget and self.widget.is_visible() and any(k in (updates or {}) for k in ("widget_quotes", "active_theme", "idle_threshold_sec")):
+        if self.widget and self.widget.is_visible() and any(k in (updates or {}) for k in ("widget_quotes", "widget_cat", "widget_spotify", "active_theme", "idle_threshold_sec")):
             self.widget.update({
                 "show_quote": bool(new_settings.get("widget_quotes", True)),
+                "show_cat": bool(new_settings.get("widget_cat", True)),
+                "show_spotify": bool(new_settings.get("widget_spotify", True)),
                 "theme": new_settings.get("active_theme", "arcade_16"),
                 "idle_limit": int(new_settings.get("idle_threshold_sec", 10)),
             })
@@ -577,9 +584,22 @@ class GrindAPI:
                     "combo_mult": live.get("combo", {}).get("multiplier", 1.0),
                     "monitor_label": live.get("tracked", {}).get("monitor_label", "MON 1"),
                     "show_quote": bool(s.get("widget_quotes", True)),
+                    "show_cat": bool(s.get("widget_cat", True)),
+                    "show_spotify": bool(s.get("widget_spotify", True)),
                     "quote": live.get("quote", {}).get("text", ""),
+                    "quote_speaker": live.get("quote", {}).get("speaker", "COACH"),
+                    "spotify_playing": bool(live.get("spotify", {}).get("playing")),
+                    "spotify_display": str(live.get("spotify", {}).get("display", "")),
                 })
         return {"ok": True, "widget_enabled": nxt}
+
+    def media_control(self, action: str) -> Dict[str, Any]:
+        ok = self.tracker.media_control(action)
+        return {"ok": ok}
+
+    def fetch_quotes(self) -> Dict[str, Any]:
+        self.engine.quotes.fetch_online_async()
+        return {"ok": True}
 
     def next_quote(self) -> Dict[str, str]:
         return self.engine.next_quote()
@@ -706,17 +726,27 @@ def main():
     def on_widget_moved(x: int, y: int):
         db.update_settings({"widget_x": int(x), "widget_y": int(y)})
 
+    def on_widget_resized(w: int, h: int):
+        db.update_settings({"widget_w": int(w), "widget_h": int(h)})
+
+    init_size = (int(settings.get("widget_w") or 390), int(settings.get("widget_h") or 212))
     widget = MiniHudWidget(
         initial_pos=init_pos,
+        initial_size=init_size,
         on_close=on_widget_closed,
         on_open_main=restore_main,
         on_moved=on_widget_moved,
+        on_resized=on_widget_resized,
     )
     popup = TrophyPopup()
     popup.set_theme(str(settings.get("active_theme", "arcade_16")))
     widget.set_visible(bool(settings.get("widget_enabled", False)))
 
-    engine = GrindEngine(db, tracker, widget=widget, popup=popup)
+    quotes_mgr = QuoteManager(EXPORT_DIR / "quotes_cache.json")
+    if settings.get("fetch_online_quotes", True):
+        quotes_mgr.fetch_online_async()
+
+    engine = GrindEngine(db, tracker, widget=widget, popup=popup, quotes=quotes_mgr)
 
     def full_quit():
         lifecycle["force_quit"] = True
@@ -765,10 +795,10 @@ def main():
         title="GrindOS — Arcade Productivity Tracker",
         url=ui_path.as_uri(),
         js_api=api,
-        width=1280,
-        height=840,
-        min_size=(960, 640),
-        background_color="#10141f",
+        width=1480,
+        height=900,
+        min_size=(1000, 680),
+        background_color="#0f1629",
         text_select=False,
     )
     window_ref["window"] = window
