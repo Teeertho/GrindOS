@@ -438,18 +438,20 @@ def _friendly_app_name(process_name: str, title: str = "") -> str:
 
 INCOGNITO_TITLE_RE = re.compile(
     r"("
-    r"\bincognito\b"
+    r"\bnew incognito tab\b"
+    r"|\bnew incognito window\b"
+    r"|[-—–|]\s*incognito\s*$"
+    r"|^\s*incognito\s*[-—–|]"
     r"|\binprivate\b"
     r"|\bprivate browsing\b"
-    r"|\bprivate window\b"
-    r"|\bprivate tab\b"
-    r"|\bnew private\b"
-    r"|\btor window\b"
-    r"|\bwith tor\b"
-    r"|\(private\)"
-    r"|\[private\]"
-    r"|^\s*private\s*[-—–|]"
-    r"|[-—–|]\s*private\s*(?:[-—–|]|$)"
+    r"|\bnew private tab\b"
+    r"|\bnew private window\b"
+    r"|\bprivate window with tor\b"
+    r"|\(private browsing\)"
+    r"|\(private\)\s*$"
+    r"|\[private\]\s*$"
+    r"|[-—–]\s*brave\s*\(private\)"
+    r"|[-—–]\s*private\s*[-—–]\s*brave"
     r")",
     flags=re.IGNORECASE,
 )
@@ -688,30 +690,13 @@ class Win32Tracker:
 
     def _is_private_hwnd(self, hwnd: int, low_proc: str, title: str) -> bool:
         """
-        3-layer Incognito / Private detection for Chrome, Brave, Edge, Firefox, Opera, etc.:
-          1. Sticky HWND memory (once a window is seen as Private/Incognito, navigating to e.g.
-             'CarWale - Brave' NEVER leaks tracking for that window!)
-          2. Comprehensive title regex ('New Private Tab - Brave', '- Private -', 'Incognito', etc.)
-          3. Fast UI Automation chrome inspection (finds Chrome 'Incognito' / Brave 'Private' /
-             Edge 'InPrivate' toolbar pill button even if GrindOS started AFTER opening the site!)
+        Strict zero-false-positive Incognito / Private window title check.
+        (The old 350-node UIA toolbar BFS + sticky HWND cache caused normal Brave/Chrome
+        windows to be falsely locked as Private when unrelated labels contained 'Private'/'Tor'.)
         """
         if low_proc not in BROWSER_PROCESSES:
             return False
-        if hwnd in self._private_hwnds:
-            return True
-        if is_incognito_window(low_proc, title):
-            self._private_hwnds.add(hwnd)
-            return True
-        import time as _time
-        now = _time.monotonic()
-        cached = self._uia_check_cache.get(hwnd)
-        if cached and (now - cached[0]) < 2.5:
-            return cached[1]
-        is_priv = self._uia.is_private_browser_hwnd(hwnd)
-        self._uia_check_cache[hwnd] = (now, is_priv)
-        if is_priv:
-            self._private_hwnds.add(hwnd)
-        return is_priv
+        return is_incognito_window(low_proc, title)
 
     def get_monitors(self) -> List[MonitorInfo]:
         raw: List[Tuple[str, bool, int, int, int, int]] = []
@@ -810,7 +795,9 @@ class Win32Tracker:
         coverage = min(1.0, best_area / mon_area)
         return best_mon, coverage
 
-    def list_visible_windows(self, monitors: List[MonitorInfo]) -> List[WindowInfo]:
+    def list_visible_windows(
+        self, monitors: List[MonitorInfo], pause_on_incognito: bool = True
+    ) -> List[WindowInfo]:
         fg_hwnd = int(user32.GetForegroundWindow() or 0)
         windows: List[WindowInfo] = []
         incognito_found = False
@@ -851,9 +838,8 @@ class Win32Tracker:
             proc_name = self._get_cached_proc_name(pid)
             low_proc = proc_name.lower()
 
-            # Privacy: NEVER track Incognito / InPrivate / Private browsing windows,
-            # and flag that an open private window was detected so the productivity timer pauses!
-            if not is_self and self._is_private_hwnd(ihwnd, low_proc, title):
+            # Privacy: skip Incognito / InPrivate / Private windows when pause_on_incognito is enabled
+            if pause_on_incognito and not is_self and self._is_private_hwnd(ihwnd, low_proc, title):
                 incognito_found = True
                 return True
 
@@ -928,6 +914,7 @@ class Win32Tracker:
         monitor_mode: str = "primary_only",
         track_self: bool = False,
         blacklisted_apps: Optional[List[str]] = None,
+        pause_on_incognito: bool = True,
     ) -> Dict[str, Any]:
         """
         Capture current multi-monitor window state + idle seconds.
@@ -941,8 +928,8 @@ class Win32Tracker:
         """
         monitors = self.get_monitors()
         idle_sec = self.get_idle_seconds()
-        windows = self.list_visible_windows(monitors)
-        incognito_active = bool(self.last_incognito_detected)
+        windows = self.list_visible_windows(monitors, pause_on_incognito=pause_on_incognito)
+        incognito_active = bool(pause_on_incognito and self.last_incognito_detected)
 
         # Resolve target main monitor
         target_mon = monitors[0]

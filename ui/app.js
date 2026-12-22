@@ -867,6 +867,8 @@ function syncConfigForm(d) {
   if (popPosEl) popPosEl.value = s.popup_position || "top_center";
   const pnEl = document.getElementById("cfg-pomo-neutral");
   if (pnEl) pnEl.checked = Boolean(s.pomo_count_neutral);
+  const incEl = document.getElementById("cfg-pause-incognito");
+  if (incEl) incEl.checked = s.pause_on_incognito !== false;
   const petVol = Number(s.pet_volume ?? 75);
   const petVolReadout = document.getElementById("cfg-pet-vol-readout");
   if (petVolReadout) petVolReadout.textContent = `${petVol}%`;
@@ -1462,6 +1464,8 @@ function bindEvents() {
   document.getElementById("cfg-monitor-mode").addEventListener("change", (e) => saveSetting({ monitor_mode: e.target.value }, "Monitor mode updated"));
   document.getElementById("cfg-primary-monitor").addEventListener("change", (e) => saveSetting({ primary_monitor_device: e.target.value }, "Main monitor updated"));
   document.getElementById("cfg-ignore-self").addEventListener("change", (e) => saveSetting({ track_self: !e.target.checked }));
+  const incIn = document.getElementById("cfg-pause-incognito");
+  if (incIn) incIn.addEventListener("change", (e) => saveSetting({ pause_on_incognito: e.target.checked }, e.target.checked ? "Incognito pause ON" : "Incognito tracked normally"));
   const addBlacklistEntries = async (raw) => {
     const parts = String(raw || "").split(/[,;\n]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
     if (!parts.length) return;

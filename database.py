@@ -102,6 +102,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "dev_mode": False,                 # Unlocked via password in OPTIONS
     "dev_user": "",                    # Active dev user ('tirtho'|'souryo'|'shounak'|'adrija')
     "track_self": False,               # Don't count GrindOS itself over Monitor 1 apps
+    "pause_on_incognito": True,        # Optional: pause timer when an Incognito/Private window title is detected
     "blacklisted_apps": [],            # Apps excluded from tracking (e.g. ['chrome.exe'] when studying PDFs)
     "daily_goal_minutes": 180,         # Daily productive target
     "start_in_work_mode": True,        # Start clocking immediately when launched

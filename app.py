@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 
 import webview
 
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.2.1"
 BASE_DIR = Path(__file__).parent
 BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
 EXPORT_DIR = (
@@ -440,6 +440,7 @@ class GrindEngine:
         primary_dev = str(settings.get("primary_monitor_device", ""))
         track_self = bool(settings.get("track_self", False))
         blacklisted_apps = list(settings.get("blacklisted_apps") or [])
+        pause_on_incognito = bool(settings.get("pause_on_incognito", True))
         retro_idle = bool(settings.get("retroactive_idle", True))
 
         snap = self.tracker.snapshot(
@@ -447,6 +448,7 @@ class GrindEngine:
             monitor_mode=monitor_mode,
             track_self=track_self,
             blacklisted_apps=blacklisted_apps,
+            pause_on_incognito=pause_on_incognito,
         )
         idle_sec = float(snap["idle_seconds"])
         incognito_paused = bool(snap.get("incognito_active"))
