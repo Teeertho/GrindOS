@@ -225,8 +225,8 @@ class PetOverlay:
             "sound_enabled": True,
         }
         self._visible = False
-        self._ambient_cooldown = random.randint(240, 420)  # ~30-55s
-        self._snore_cooldown = random.randint(90, 140)     # ~12-18s
+        self._ambient_cooldown = random.randint(170, 320)  # ~21-40s
+        self._snore_cooldown = random.randint(75, 125)     # ~9-16s
         self._hwnd: Optional[int] = None
         self._thread: Optional[threading.Thread] = None
         self._ready = threading.Event()
@@ -549,6 +549,43 @@ class PetOverlay:
         f = self._frame
         pose = self._pose
 
+        # Cozy Neko-Atsume style RECLINING BELLY-RUB pose (head right-side-up, tummy exposed, toe-beans kicking!)
+        if pose == "belly_up":
+            kick = 1 if (f % 4 < 2) else 0
+            oy_r = oy + 12
+            # Soft shadow cushion underneath
+            px(3, 21, 26, 2, rgb("#2b1e2e"))
+
+            # Cozy lounging round body on right side (big exposed cream tummy!)
+            px(10, 12, 16, 9, sp["out"])
+            px(11, 13, 14, 7, sp["fur"])
+            # Plump exposed soft belly facing forward/up!
+            px(12, 12, 11, 6, sp["belly"])
+            px(13, 11, 9, 2, sp["belly"])
+            # Subtle tabby/fluff stripes along lower back
+            px(15, 18, 2, 2, sp["stripe"])
+            px(19, 18, 2, 2, sp["stripe"])
+
+            # Cute happy swishing tail curled up on the right!
+            tw = 1 if (f % 6 < 3) else 0
+            px(25, 14 - tw, 4, 3, sp["out"])
+            px(26, 15 - tw, 2, 1, sp["fur"])
+            px(27, 11 - tw, 3, 4, sp["out"])
+            px(28, 12 - tw, 1, 2, sp["stripe"])
+
+            # Adorable tiny paws curled up in the air with PINK toe beans kicking!
+            px(13, 8 + kick, 3, 4, sp["out"])
+            px(14, 9 + kick, 1, 3, sp["belly"])
+            px(14, 8 + kick, 1, 1, PINK)  # toe bean!
+            px(19, 9 - kick, 3, 4, sp["out"])
+            px(20, 10 - kick, 1, 3, sp["belly"])
+            px(20, 9 - kick, 1, 1, PINK)  # toe bean!
+
+            # Head resting RIGHT-SIDE-UP on the left with blissful ^^ closed eyes!
+            self._draw_kitten_head(hdc, ox - 20, oy_r - 12, flip, sp, species, st, wide_happy=True)
+            self._draw_neck_clothes(hdc, ox - 12, oy_r - 12, flip, st.get("cloth", ""), species)
+            return
+
         # 1. LOAF / NAP POSE (tucked cozy rounded bun!)
         if pose in ("loaf", "nap"):
             breath = 1 if (f % 10 < 5) else 0
@@ -663,25 +700,7 @@ class PetOverlay:
             st = dict(self._state)
 
         flip = self._facing < 0
-
-        # TRUE 180-DEGREE UPSIDE-DOWN FLIP when receiving belly rubs!
-        if self._pose == "belly_up" and st.get("species") != "kuromi":
-            tmp_dc = gdi32.CreateCompatibleDC(hdc)
-            tmp_bmp = gdi32.CreateCompatibleBitmap(hdc, self.W, self.H)
-            old_tmp = gdi32.SelectObject(tmp_dc, tmp_bmp)
-            _fill(tmp_dc, 0, 0, self.W, self.H, CHROMA)
-            self._draw_pet(tmp_dc, 24, 34, flip, st)
-            wiggle_x = 2 if (self._frame % 4 < 2) else -2
-            # Vertical flip (negative source height) -> literally upside-down belly UP!
-            gdi32.StretchBlt(
-                mem, wiggle_x, 12, self.W, self.H - 16,
-                tmp_dc, 0, self.H - 1, self.W, -(self.H - 16), 0x00CC0020,
-            )
-            gdi32.SelectObject(tmp_dc, old_tmp)
-            gdi32.DeleteObject(tmp_bmp)
-            gdi32.DeleteDC(tmp_dc)
-        else:
-            self._draw_pet(mem, 24, 34, flip, st)
+        self._draw_pet(mem, 24, 34, flip, st)
 
         toy = st.get("toy", "")
         if toy:
@@ -729,12 +748,12 @@ class PetOverlay:
                 self._snore_cooldown -= 1
                 if self._snore_cooldown <= 0:
                     self.sfx.play_for(species, "snore")
-                    self._snore_cooldown = random.randint(110, 175)
+                    self._snore_cooldown = random.randint(85, 130)
             else:
                 self._ambient_cooldown -= 1
                 if self._ambient_cooldown <= 0:
                     self.sfx.play_for(species, "ambient")
-                    self._ambient_cooldown = random.randint(320, 560)
+                    self._ambient_cooldown = random.randint(180, 340)
 
         if is_idle and self._action == "none":
             self._pose = "nap"
