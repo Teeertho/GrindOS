@@ -217,10 +217,18 @@ class GrindEngine:
             blacklisted_apps=blacklisted_apps,
         )
         idle_sec = float(snap["idle_seconds"])
+        incognito_paused = bool(snap.get("incognito_active"))
         tracked_win = snap["tracked_window"]
 
-        # Classify tracked app on Monitor 1
-        if tracked_win:
+        # Classify tracked app on Monitor 1 (never store anything for Incognito!)
+        if incognito_paused:
+            app_key = "__private__"
+            app_name = "Private Window (Paused)"
+            proc_name = ""
+            site_label = ""
+            mon_label = snap["target_monitor"]["label"]
+            cat = "neutral"
+        elif tracked_win:
             app_key = tracked_win["display_key"]
             app_name = tracked_win["display_name"]
             proc_name = tracked_win["process_name"]
@@ -266,6 +274,13 @@ class GrindEngine:
                         focus_streak_sec=0.0,
                         now_ts=now_ts,
                     )
+            elif incognito_paused:
+                # Privacy pause: stop productivity timer completely while an Incognito/Private window is open!
+                # Zero time, zero XP, zero gold, and zero tab info stored in DB.
+                state = "paused"
+                self.is_idle = False
+                self._idle_retro_applied = False
+                self._active_buffer.clear()
             else:
                 was_idle = self.is_idle
                 now_idle = idle_sec >= idle_limit
@@ -418,6 +433,7 @@ class GrindEngine:
                 "idle_limit": int(idle_limit),
                 "idle_pct": round(min(100.0, (idle_sec / idle_limit) * 100.0), 1) if self.work_mode else 0.0,
                 "is_idle": self.is_idle,
+                "incognito_paused": incognito_paused,
                 "xp_tick": round(xp_gain, 2),
                 "combo": cinfo_now,
                 "quote": quote_now,
@@ -430,7 +446,7 @@ class GrindEngine:
                     "site_label": site_label,
                     "category": cat,
                     "monitor_label": mon_label,
-                    "title": tracked_win["title"] if tracked_win else "No active window on Monitor 1",
+                    "title": "Timer paused while private window is open" if incognito_paused else (tracked_win["title"] if tracked_win else "No active window on Monitor 1"),
                 },
                 "secondary": (
                     {
@@ -455,8 +471,8 @@ class GrindEngine:
                 qs = self.db.get_hud_quick_stats()
                 self.widget.update({
                     "theme": settings.get("active_theme", "arcade_16"),
-                    "mode": "work" if self.work_mode else "chill",
-                    "app_name": app_name,
+                    "mode": "work" if (self.work_mode and not incognito_paused) else "chill",
+                    "app_name": "PRIVATE · PAUSED" if incognito_paused else app_name,
                     "category": cat,
                     "productive_sec": qs["productive_sec"],
                     "idle_seconds": idle_sec,

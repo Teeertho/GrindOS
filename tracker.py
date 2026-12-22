@@ -489,6 +489,7 @@ class Win32Tracker:
         self._last_cursor: Optional[Tuple[int, int]] = None
         self._last_cursor_move_tick: int = kernel32.GetTickCount()
         self._proc_cache: Dict[int, str] = {}
+        self.last_incognito_detected: bool = False
 
     def get_monitors(self) -> List[MonitorInfo]:
         raw: List[Tuple[str, bool, int, int, int, int]] = []
@@ -590,6 +591,7 @@ class Win32Tracker:
     def list_visible_windows(self, monitors: List[MonitorInfo]) -> List[WindowInfo]:
         fg_hwnd = int(user32.GetForegroundWindow() or 0)
         windows: List[WindowInfo] = []
+        incognito_found = False
         z = 0
 
         def callback(hwnd, lparam):
@@ -627,8 +629,10 @@ class Win32Tracker:
             proc_name = self._get_cached_proc_name(pid)
             low_proc = proc_name.lower()
 
-            # Privacy: NEVER track Incognito / InPrivate / Private browsing windows!
+            # Privacy: NEVER track Incognito / InPrivate / Private browsing windows,
+            # and flag that an open private window was detected so the productivity timer pauses!
             if not is_self and is_incognito_window(low_proc, title):
+                incognito_found = True
                 return True
 
             # Skip Windows shell chrome / settings overlay processes
@@ -669,6 +673,7 @@ class Win32Tracker:
 
         cb_ref = WndEnumProc(callback)
         user32.EnumWindows(cb_ref, 0)
+        self.last_incognito_detected = incognito_found
         return windows
 
     @staticmethod
@@ -706,6 +711,7 @@ class Win32Tracker:
         monitors = self.get_monitors()
         idle_sec = self.get_idle_seconds()
         windows = self.list_visible_windows(monitors)
+        incognito_active = bool(self.last_incognito_detected)
 
         # Resolve target main monitor
         target_mon = monitors[0]
@@ -731,7 +737,11 @@ class Win32Tracker:
         tracked: Optional[WindowInfo] = None
         secondary_focus: Optional[WindowInfo] = None
 
-        if monitor_mode == "primary_only":
+        if incognito_active:
+            # Stop tracking completely while any visible Incognito/Private window is open
+            tracked = None
+            secondary_focus = None
+        elif monitor_mode == "primary_only":
             # If the foreground real window is on Monitor 1, track it.
             # Otherwise (even if foreground is on Monitor 2!), track the topmost window on Monitor 1.
             if primary_windows:
@@ -781,6 +791,7 @@ class Win32Tracker:
                 and fg_window.monitor_device != target_mon.device
             ),
             "is_viewing_tracker": is_viewing_tracker,
+            "incognito_active": incognito_active,
             "radar_windows": radar_windows,
             "monitor_mode": monitor_mode,
         }

@@ -320,11 +320,12 @@ function renderAll(d) {
   document.getElementById("btn-pet-toggle").classList.toggle("on", Boolean(settings.pet_enabled !== false));
 
   const workMode = live ? Boolean(live.work_mode) : true;
+  const isPrivate = Boolean(live && live.incognito_paused);
   const modeBtn = document.getElementById("btn-mode-toggle");
   modeBtn.classList.toggle("mode-work", workMode);
   modeBtn.classList.toggle("mode-chill", !workMode);
   document.getElementById("power-label").textContent = workMode ? "LOCK" : "CHILL";
-  document.getElementById("status-led").className = "status-led" + (!workMode ? " chill" : live && live.is_idle ? " idle" : "");
+  document.getElementById("status-led").className = "status-led" + ((!workMode || isPrivate) ? " chill" : live && live.is_idle ? " idle" : "");
 
   const readyQ = (d.quests || []).filter((q) => q.completed && !q.claimed).length;
   const qBadge = document.getElementById("quest-badge");
@@ -346,6 +347,7 @@ function renderHudTab(d) {
   const { today, live, settings } = d;
   const workMode = live ? Boolean(live.work_mode) : true;
   const isIdle = Boolean(live && live.is_idle);
+  const isPrivate = Boolean(live && live.incognito_paused);
   const tracked = (live && live.tracked) || {};
   const combo = (live && live.combo) || { multiplier: 1.0, label: "WARMING UP", progress: 0 };
 
@@ -358,6 +360,7 @@ function renderHudTab(d) {
   const dlg = document.getElementById("pet-dialogue");
   let mood = "active";
   if (!workMode) { mood = "chill"; badge.textContent = "CHILL"; badge.className = "state-tag chill"; dlg.textContent = "Tracking paused. Zero AFK penalty."; }
+  else if (isPrivate) { mood = "chill"; badge.textContent = "PRIVATE"; badge.className = "state-tag chill"; dlg.textContent = "Incognito / Private window open — timer paused!"; }
   else if (isIdle) { mood = "idle"; badge.textContent = "AFK!"; badge.className = "state-tag idle"; dlg.textContent = `Idle > ${settings.idle_threshold_sec}s — move your mouse to resume!`; }
   else if (tracked.category === "unproductive") { mood = "unprod"; badge.textContent = "UNPROD"; badge.className = "state-tag unprod"; dlg.textContent = `Distraction: ${tracked.app_name}. Lock back in!`; }
   else if (combo.multiplier >= 1.5) { mood = "combo"; badge.textContent = `${combo.multiplier}x HOT`; badge.className = "state-tag"; dlg.textContent = "Multiplier rolling! Protect the streak."; }
@@ -366,14 +369,14 @@ function renderHudTab(d) {
 
   document.getElementById("hero-productive-clock").textContent = fmtClock(today.productive_sec);
   document.getElementById("tracked-mon-label").textContent = tracked.monitor_label || "MON 1";
-  document.getElementById("tracked-glyph").textContent = appCode(isIdle ? "IDLE" : tracked.app_name || "", tracked.process_name || "");
-  document.getElementById("tracked-app-name").textContent = !workMode ? "CHILL MODE" : isIdle ? "IDLE / AFK" : (tracked.app_name || "Desktop / Empty");
-  document.getElementById("tracked-window-title").textContent = !workMode ? "Click LOCK in top bar when ready." : isIdle ? `${live.idle_seconds}s without input` : (tracked.title || "");
+  document.getElementById("tracked-glyph").textContent = appCode(isPrivate ? "PRIVATE" : isIdle ? "IDLE" : tracked.app_name || "", tracked.process_name || "");
+  document.getElementById("tracked-app-name").textContent = !workMode ? "CHILL MODE" : isPrivate ? "PRIVATE WINDOW" : isIdle ? "IDLE / AFK" : (tracked.app_name || "Desktop / Empty");
+  document.getElementById("tracked-window-title").textContent = !workMode ? "Click LOCK in top bar when ready." : isPrivate ? "Productivity timer paused (not tracked)." : isIdle ? `${live.idle_seconds}s without input` : (tracked.title || "");
 
-  const effCat = !workMode ? "neutral" : isIdle ? "unproductive" : (tracked.category || "neutral");
+  const effCat = (!workMode || isPrivate) ? "neutral" : isIdle ? "unproductive" : (tracked.category || "neutral");
   const catChip = document.getElementById("tracked-cat-chip");
   catChip.className = `cat-badge cat-${effCat}`;
-  catChip.textContent = !workMode ? "PAUSED" : isIdle ? "AFK" : effCat.toUpperCase();
+  catChip.textContent = (!workMode || isPrivate) ? "PAUSED" : isIdle ? "AFK" : effCat.toUpperCase();
 
   const sec = live && live.secondary;
   document.getElementById("secondary-app-text").textContent = sec ? `${sec.app_name}${sec.is_foreground ? " (focused)" : ""}` : "No secondary window";
