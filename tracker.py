@@ -47,6 +47,12 @@ user32.GetWindowThreadProcessId.restype = wintypes.DWORD
 user32.GetCursorPos.argtypes = [ctypes.c_void_p]
 user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.c_void_p]
 user32.GetLastInputInfo.argtypes = [ctypes.c_void_p]
+user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.c_void_p]
+user32.GetMonitorInfoW.restype = wintypes.BOOL
+user32.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.c_void_p, ctypes.c_void_p, wintypes.LPARAM]
+user32.EnumDisplayMonitors.restype = wintypes.BOOL
+user32.EnumWindows.argtypes = [ctypes.c_void_p, wintypes.LPARAM]
+user32.EnumWindows.restype = wintypes.BOOL
 kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 kernel32.OpenProcess.restype = wintypes.HANDLE
 kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.c_void_p]
@@ -474,23 +480,27 @@ class Win32Tracker:
         raw: List[Tuple[str, bool, int, int, int, int]] = []
 
         def callback(hmon, hdc, lprect, lparam):
-            mi = MONITORINFOEXW()
-            mi.cbSize = ctypes.sizeof(MONITORINFOEXW)
-            if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
-                r = mi.rcMonitor
-                raw.append(
-                    (
-                        mi.szDevice,
-                        bool(mi.dwFlags & MONITORINFOF_PRIMARY),
-                        int(r.left),
-                        int(r.top),
-                        int(r.right),
-                        int(r.bottom),
+            try:
+                mi = MONITORINFOEXW()
+                mi.cbSize = ctypes.sizeof(MONITORINFOEXW)
+                if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                    r = mi.rcMonitor
+                    raw.append(
+                        (
+                            mi.szDevice,
+                            bool(mi.dwFlags & MONITORINFOF_PRIMARY),
+                            int(r.left),
+                            int(r.top),
+                            int(r.right),
+                            int(r.bottom),
+                        )
                     )
-                )
+            except Exception:
+                pass
             return True
 
-        user32.EnumDisplayMonitors(None, None, MonitorEnumProc(callback), 0)
+        cb_ref = MonitorEnumProc(callback)
+        user32.EnumDisplayMonitors(None, None, cb_ref, 0)
 
         # Sort so Primary is always Monitor 1, then left-to-right, top-to-bottom
         raw.sort(key=lambda m: (not m[1], m[2], m[3]))
@@ -639,14 +649,31 @@ class Win32Tracker:
             z += 1
             return True
 
-        user32.EnumWindows(WndEnumProc(callback), 0)
+        cb_ref = WndEnumProc(callback)
+        user32.EnumWindows(cb_ref, 0)
         return windows
+
+    @staticmethod
+    def _is_blacklisted(w: WindowInfo, blacklisted_apps: Optional[List[str]]) -> bool:
+        if not blacklisted_apps:
+            return False
+        low_proc = (w.process_name or "").lower()
+        low_name = (w.app_name or "").lower()
+        low_disp = (w.display_name or "").lower()
+        for entry in blacklisted_apps:
+            pat = str(entry or "").strip().lower()
+            if not pat:
+                continue
+            if pat == low_proc or pat in low_proc or pat == low_name or pat in low_name or pat in low_disp:
+                return True
+        return False
 
     def snapshot(
         self,
         primary_monitor_device: str = "",
         monitor_mode: str = "primary_only",
         track_self: bool = False,
+        blacklisted_apps: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Capture current multi-monitor window state + idle seconds.
@@ -655,6 +682,8 @@ class Win32Tracker:
         - Always prefer the topmost real app window on the designated Main Monitor (Monitor 1).
         - If the user clicks on Chrome/Discord on Monitor 2 while Premiere Pro is visible on Monitor 1,
           Premiere Pro remains `tracked_window`, while Chrome appears in `secondary_windows` as ignored!
+        - Any app matching `blacklisted_apps` is completely skipped from tracking so GrindOS
+          falls through to the next visible window underneath (e.g. a PDF reader behind a browser).
         """
         monitors = self.get_monitors()
         idle_sec = self.get_idle_seconds()
@@ -671,8 +700,12 @@ class Win32Tracker:
         fg_window = next((w for w in windows if w.is_foreground), None)
         is_viewing_tracker = bool(fg_window and fg_window.is_self)
 
-        # Filter candidates (exclude self unless explicitly enabled)
-        candidates = [w for w in windows if track_self or not w.is_self]
+        # Filter candidates (exclude self unless enabled + exclude blacklisted apps!)
+        bl_set = [str(x).strip().lower() for x in (blacklisted_apps or []) if str(x).strip()]
+        candidates = [
+            w for w in windows
+            if (track_self or not w.is_self) and not self._is_blacklisted(w, bl_set)
+        ]
 
         primary_windows = [w for w in candidates if w.monitor_device == target_mon.device]
         other_windows = [w for w in candidates if w.monitor_device != target_mon.device]
@@ -707,10 +740,14 @@ class Win32Tracker:
             per_mon_counts[w.monitor_device] = cnt + 1
             wd = w.to_dict()
             wd["is_tracked"] = bool(tracked and w.hwnd == tracked.hwnd)
+            wd["is_blacklisted"] = bool(self._is_blacklisted(w, bl_set))
             wd["is_ignored"] = bool(
-                monitor_mode == "primary_only"
-                and not w.is_self
-                and w.monitor_device != target_mon.device
+                wd["is_blacklisted"]
+                or (
+                    monitor_mode == "primary_only"
+                    and not w.is_self
+                    and w.monitor_device != target_mon.device
+                )
             )
             radar_windows.append(wd)
 
@@ -762,7 +799,8 @@ class Win32Tracker:
             return True
 
         try:
-            user32.EnumWindows(WndEnumProc(cb), 0)
+            cb_ref = WndEnumProc(cb)
+            user32.EnumWindows(cb_ref, 0)
         except Exception:
             return result
 

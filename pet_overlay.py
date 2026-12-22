@@ -443,7 +443,14 @@ class PetOverlay:
     def _draw_head_clothes(self, hdc, ox: int, oy: int, flip: bool, cloth: str):
         px = lambda gx, gy, gw, gh, col: self._px(hdc, ox, oy, gx, gy, gw, gh, col, flip, 32)
         if cloth == "strawberry_bow":
+            px(4, 3, 9, 4, OUT_WARM)
             px(5, 4, 3, 2, PINK); px(9, 4, 3, 2, PINK); px(8, 4, 1, 2, RED)
+            px(6, 4, 1, 1, WHITE); px(10, 4, 1, 1, WHITE)
+        elif cloth == "cool_shades":
+            px(6, 9, 18, 4, rgb("#171522"))
+            px(7, 9, 6, 3, rgb("#2b2d42")); px(17, 9, 6, 3, rgb("#2b2d42"))
+            px(8, 9, 2, 1, BLUE); px(18, 9, 2, 1, BLUE)
+            px(13, 10, 4, 1, GOLD)
         elif cloth == "wizard_hat":
             px(7, 5, 16, 2, LAV); px(9, 3, 12, 2, LAV); px(11, 1, 8, 2, LAV); px(13, 0, 4, 1, LAV)
             px(14, 3, 2, 2, GOLD)
@@ -519,6 +526,8 @@ class PetOverlay:
             self._px(hdc, ox, oy_b, 13 + tw, 14, 4, 2, hood, flip, 32)
             # Tippy-toe ballet feet!
             px(11, 21, 3, 2, WHITE); px(16, 21, 3, 2, WHITE)
+            if st.get("cloth") in ("bell_collar", "cozy_scarf"):
+                self._draw_neck_clothes(hdc, ox, oy_b, flip, st.get("cloth", ""), "kuromi")
             self._draw_head_clothes(hdc, ox, oy_b, flip, st.get("cloth", ""))
             return
 
@@ -591,6 +600,8 @@ class PetOverlay:
             px(10, 21 - fl, 3, 2, WHITE)
             px(17, 21 - fr, 3, 2, WHITE)
 
+        if st.get("cloth") in ("bell_collar", "cozy_scarf"):
+            self._draw_neck_clothes(hdc, ox, oy_b, flip, st.get("cloth", ""), "kuromi")
         self._draw_head_clothes(hdc, ox, oy_b, flip, st.get("cloth", ""))
 
     def _draw_kuromi(self, hdc, ox: int, oy: int, flip: bool, st: dict):

@@ -207,12 +207,14 @@ class GrindEngine:
         monitor_mode = str(settings.get("monitor_mode", "primary_only"))
         primary_dev = str(settings.get("primary_monitor_device", ""))
         track_self = bool(settings.get("track_self", False))
+        blacklisted_apps = list(settings.get("blacklisted_apps") or [])
         retro_idle = bool(settings.get("retroactive_idle", True))
 
         snap = self.tracker.snapshot(
             primary_monitor_device=primary_dev,
             monitor_mode=monitor_mode,
             track_self=track_self,
+            blacklisted_apps=blacklisted_apps,
         )
         idle_sec = float(snap["idle_seconds"])
         tracked_win = snap["tracked_window"]
@@ -959,11 +961,34 @@ def main():
 
     window.events.closing += on_closing
 
-    webview.start(
-        debug=False,
-        icon=str(icon_path) if icon_path.exists() else None,
-        gui="edgechromium",
-    )
+    try:
+        webview.start(
+            debug=False,
+            icon=str(icon_path) if icon_path.exists() else None,
+            gui="edgechromium",
+        )
+    except Exception as exc:
+        import ctypes, traceback
+        err_txt = traceback.format_exc()
+        try:
+            log_path = EXPORT_DIR / "grindos.log"
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(log_path, "a", encoding="utf-8") as lf:
+                lf.write(f"\n[{dt.datetime.now().isoformat()}] WEBVIEW STARTUP ERROR:\n{err_txt}")
+        except Exception:
+            pass
+        try:
+            ctypes.windll.user32.MessageBoxW(
+                None,
+                f"GrindOS could not start Microsoft Edge WebView2 UI.\n\n"
+                f"Please install Microsoft Edge WebView2 Runtime:\n"
+                f"https://go.microsoft.com/fwlink/p/?LinkId=2124703\n\n"
+                f"Error: {exc}\nLog: {EXPORT_DIR / 'grindos.log'}",
+                "GrindOS Startup Error",
+                0x10,
+            )
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":

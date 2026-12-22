@@ -93,6 +93,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "dev_mode": False,                 # Unlocked via password in OPTIONS
     "dev_user": "",                    # Active dev user ('tirtho'|'souryo'|'shounak'|'adrija')
     "track_self": False,               # Don't count GrindOS itself over Monitor 1 apps
+    "blacklisted_apps": [],            # Apps excluded from tracking (e.g. ['chrome.exe'] when studying PDFs)
     "daily_goal_minutes": 180,         # Daily productive target
     "start_in_work_mode": True,        # Start clocking immediately when launched
     "notifications_enabled": True,     # In-app notification banners
@@ -247,6 +248,17 @@ DEFAULT_APP_RULES = [
     ("excel.exe", "", "productive", "Microsoft Excel"),
     ("powerpnt.exe", "", "productive", "PowerPoint"),
     ("onenote.exe", "", "productive", "OneNote"),
+    # Productive browsers (A-roll/B-roll research, downloads, web work; specific distraction sites still override!)
+    ("chrome.exe", "", "productive", "Google Chrome"),
+    ("msedge.exe", "", "productive", "Microsoft Edge"),
+    ("brave.exe", "", "productive", "Brave Browser"),
+    ("firefox.exe", "", "productive", "Firefox"),
+    ("opera.exe", "", "productive", "Opera"),
+    ("opera_gx.exe", "", "productive", "Opera GX"),
+    ("vivaldi.exe", "", "productive", "Vivaldi"),
+    ("arc.exe", "", "productive", "Arc Browser"),
+    ("zen.exe", "", "productive", "Zen Browser"),
+    ("chromium.exe", "", "productive", "Chromium"),
     # Productive browser sites (matched via site_label / title)
     ("", "github", "productive", "GitHub"),
     ("", "gitlab", "productive", "GitLab"),
@@ -553,7 +565,7 @@ class GrindDatabase:
                     "INSERT OR IGNORE INTO app_rules(process_pattern, title_pattern, category, display_name) VALUES(?,?,?,?)",
                     DEFAULT_APP_RULES,
                 )
-            # Ensure newer default productive rules (like Antigravity) exist for existing users too
+            # Ensure newer default productive rules (Antigravity, browsers, etc.) exist for existing users too
             for proc_pat, title_pat, cat, disp in [
                 ("antigravity.exe", "", "productive", "Antigravity"),
                 ("antigravity ide.exe", "", "productive", "Antigravity IDE"),
@@ -562,15 +574,29 @@ class GrindDatabase:
                 ("codex.exe", "", "productive", "Codex"),
                 ("zed.exe", "", "productive", "Zed Editor"),
                 ("warp.exe", "", "productive", "Warp Terminal"),
+                ("chrome.exe", "", "productive", "Google Chrome"),
+                ("msedge.exe", "", "productive", "Microsoft Edge"),
+                ("brave.exe", "", "productive", "Brave Browser"),
+                ("firefox.exe", "", "productive", "Firefox"),
+                ("opera.exe", "", "productive", "Opera"),
+                ("opera_gx.exe", "", "productive", "Opera GX"),
+                ("vivaldi.exe", "", "productive", "Vivaldi"),
+                ("arc.exe", "", "productive", "Arc Browser"),
+                ("zen.exe", "", "productive", "Zen Browser"),
+                ("chromium.exe", "", "productive", "Chromium"),
             ]:
                 cur.execute(
                     "INSERT OR IGNORE INTO app_rules(process_pattern, title_pattern, category, display_name) VALUES(?,?,?,?)",
                     (proc_pat, title_pat, cat, disp),
                 )
-            # Upgrade today's neutral Antigravity rows so user sees it immediately fixed
+            # Upgrade today's neutral Antigravity & generic browser rows so users see them productive right away
             t_now = today_str()
             cur.execute(
                 "UPDATE usage_daily SET category='productive' WHERE date=? AND LOWER(process_name) IN ('antigravity.exe','antigravity ide.exe') AND category='neutral'",
+                (t_now,),
+            )
+            cur.execute(
+                "UPDATE usage_daily SET category='productive' WHERE date=? AND LOWER(process_name) IN ('chrome.exe','msedge.exe','brave.exe','firefox.exe','opera.exe','opera_gx.exe','vivaldi.exe','arc.exe','zen.exe','chromium.exe') AND category='neutral' AND LOWER(site_label) NOT IN ('youtube','netflix','twitch','reddit','instagram','tiktok','facebook','x / twitter','prime video','crunchyroll','new tab','gmail')",
                 (t_now,),
             )
             self._recompute_today_totals(t_now)
@@ -629,6 +655,14 @@ class GrindDatabase:
                     v = max(280, min(720, int(v or 390)))
                 elif k == "widget_h":
                     v = max(145, min(460, int(v or 212)))
+                elif k == "blacklisted_apps":
+                    if isinstance(v, str):
+                        parts = [x.strip().lower() for x in v.replace(";", ",").split(",")]
+                    elif isinstance(v, list):
+                        parts = [str(x).strip().lower() for x in v]
+                    else:
+                        parts = []
+                    v = list(dict.fromkeys([x for x in parts if x]))
                 elif k == "monitor_mode":
                     v = "primary_only" if v not in ("primary_only", "active_foreground") else v
                 elif k == "quote_interval_sec":

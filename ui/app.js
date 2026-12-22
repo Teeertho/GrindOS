@@ -149,9 +149,17 @@ function typeQuote(speaker, text) {
   }, 16);
 }
 
+let lastEngineErr = "";
+let bridgeWarned = false;
 async function callApi(method, ...args) {
   if (!window.pywebview || !window.pywebview.api) return null;
-  return await window.pywebview.api[method](...args);
+  try {
+    return await window.pywebview.api[method](...args);
+  } catch (err) {
+    console.error("API error:", method, err);
+    showToast({ kicker: "API ERROR", title: `${method} failed`, desc: String(err).slice(0, 80), kind: "idle" });
+    return null;
+  }
 }
 
 function applyPanelVisibility(settings) {
@@ -197,6 +205,13 @@ function renderAll(d) {
   state.soundEnabled = Boolean(settings.sound_enabled);
   document.getElementById("sound-icon").textContent = state.soundEnabled ? "SFX" : "MUTE";
   document.getElementById("scanlines").classList.toggle("off", !settings.scanlines_enabled);
+
+  if (live && live.error && live.error !== lastEngineErr) {
+    lastEngineErr = live.error;
+    showToast({ kicker: "TRACKER ERROR", title: "Background tick error", desc: String(live.error).slice(0, 90), kind: "idle", duration: 6000 });
+  } else if (live && !live.error) {
+    lastEngineErr = "";
+  }
 
   applyPanelVisibility(settings);
 
@@ -561,6 +576,7 @@ function syncConfigForm(d) {
   if (petVolReadout) petVolReadout.textContent = `${petVol}%`;
   document.getElementById("cfg-pet-species").value = (d.pet && d.pet.species) || s.pet_species || "cat";
   document.getElementById("cfg-roam-readout").textContent = `${s.pet_roam_pct ?? 20}%`;
+  renderBlacklistUI(s.blacklisted_apps || []);
   const texCfg = document.getElementById("texture-pills-cfg");
   if (texCfg) texCfg.innerHTML = (d.textures || []).map((tx) => `<button class="arc-btn btn-mini tex-btn ${s.texture_pack === tx.id ? "active" : ""}" data-tex="${tx.id}">${tx.name}</button>`).join("");
 
@@ -611,6 +627,19 @@ function syncConfigForm(d) {
   ["bg", "bg2", "panel", "header", "accent", "text", "good", "gold"].forEach((k) => {
     const el = document.getElementById(`clr-${k}`);
     if (el && cc[k]) el.value = cc[k];
+  });
+}
+
+function renderBlacklistUI(list) {
+  const arr = Array.isArray(list) ? list.map((x) => String(x).toLowerCase()) : [];
+  const chips = document.getElementById("blacklist-chips");
+  if (chips) {
+    chips.innerHTML = arr.length
+      ? arr.map((app) => `<span class="bl-chip mono">${esc(app)}<button type="button" data-bl-rm="${esc(app)}" title="Remove">×</button></span>`).join("")
+      : `<span class="c-muted" style="font-size:11px">No blacklisted apps yet.</span>`;
+  }
+  document.querySelectorAll(".bl-quick").forEach((b) => {
+    b.classList.toggle("active", arr.includes(String(b.dataset.bl).toLowerCase()));
   });
 }
 
@@ -904,6 +933,39 @@ function bindEvents() {
   document.getElementById("cfg-monitor-mode").addEventListener("change", (e) => saveSetting({ monitor_mode: e.target.value }, "Monitor mode updated"));
   document.getElementById("cfg-primary-monitor").addEventListener("change", (e) => saveSetting({ primary_monitor_device: e.target.value }, "Main monitor updated"));
   document.getElementById("cfg-ignore-self").addEventListener("change", (e) => saveSetting({ track_self: !e.target.checked }));
+  const addBlacklistEntries = async (raw) => {
+    const parts = String(raw || "").split(/[,;\n]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+    if (!parts.length) return;
+    const cur = [...((state.data && state.data.settings && state.data.settings.blacklisted_apps) || [])];
+    const next = [...new Set([...cur, ...parts])];
+    await saveSetting({ blacklisted_apps: next }, `Blacklisted: ${parts.join(", ")}`);
+  };
+  document.getElementById("btn-blacklist-add").addEventListener("click", () => {
+    const inp = document.getElementById("cfg-blacklist-input");
+    addBlacklistEntries(inp.value);
+    inp.value = "";
+  });
+  document.getElementById("cfg-blacklist-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addBlacklistEntries(e.target.value);
+      e.target.value = "";
+    }
+  });
+  document.getElementById("blacklist-quick").addEventListener("click", async (e) => {
+    const btn = e.target.closest(".bl-quick"); if (!btn) return;
+    const target = btn.dataset.bl.toLowerCase();
+    const cur = [...((state.data && state.data.settings && state.data.settings.blacklisted_apps) || [])];
+    const has = cur.includes(target);
+    const next = has ? cur.filter((x) => x !== target) : [...cur, target];
+    await saveSetting({ blacklisted_apps: next }, has ? `Un-blacklisted ${target}` : `Blacklisted ${target}`);
+  });
+  document.getElementById("blacklist-chips").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-bl-rm]"); if (!btn) return;
+    const rm = btn.dataset.blRm.toLowerCase();
+    const cur = [...((state.data && state.data.settings && state.data.settings.blacklisted_apps) || [])];
+    await saveSetting({ blacklisted_apps: cur.filter((x) => x !== rm) }, `Removed ${rm} from blacklist`);
+  });
   document.getElementById("cfg-goal-slider").addEventListener("change", (e) => { document.getElementById("cfg-goal-input").value = e.target.value; saveSetting({ daily_goal_minutes: Number(e.target.value) }); });
   document.getElementById("cfg-goal-input").addEventListener("change", (e) => { const v = Math.max(15, Math.min(720, Number(e.target.value) || 180)); document.getElementById("cfg-goal-slider").value = Math.min(600, v); saveSetting({ daily_goal_minutes: v }); });
   document.getElementById("cfg-sound").addEventListener("change", (e) => { state.soundEnabled = e.target.checked; saveSetting({ sound_enabled: e.target.checked }); if (e.target.checked) SFX.click(); });
@@ -1015,6 +1077,23 @@ function bindEvents() {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 }
 
-function boot() { FX.init(); bindEvents(); poll(); setInterval(poll, 1000); }
+function boot() {
+  FX.init();
+  bindEvents();
+  poll();
+  setInterval(poll, 1000);
+  setTimeout(() => {
+    if ((!window.pywebview || !window.pywebview.api) && !bridgeWarned) {
+      bridgeWarned = true;
+      showToast({
+        kicker: "WEBVIEW2 BRIDGE ERROR",
+        title: "Desktop backend not connected",
+        desc: "Install/repair Microsoft Edge WebView2 Runtime and restart GrindOS.",
+        kind: "idle",
+        duration: 12000,
+      });
+    }
+  }, 2500);
+}
 if (window.pywebview) boot();
-else { window.addEventListener("pywebviewready", boot); setTimeout(() => { if (!window.pywebview) boot(); }, 800); }
+else { window.addEventListener("pywebviewready", boot); setTimeout(() => { if (!window.pywebview) boot(); }, 1500); }

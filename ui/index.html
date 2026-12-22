@@ -21,7 +21,7 @@
           <span class="status-led" id="status-led"></span>
           <span class="pixel brand-name">GRIND<span class="c-accent">OS</span></span>
         </div>
-        <span class="rom-tag mono">v1.6.3</span>
+        <span class="rom-tag mono">v1.6.4</span>
       </div>
 
       <div class="hud-stats">
@@ -524,6 +524,23 @@
                 <div><div class="toggle-title">Ignore GrindOS Window</div><div class="toggle-desc">Keep tracking the app behind GrindOS on Monitor 1.</div></div>
                 <input type="checkbox" id="cfg-ignore-self" class="retro-switch" checked />
               </label>
+              <div class="field-group">
+                <label class="field-label">APP BLACKLIST (SKIP FROM TRACKING)</label>
+                <div class="slider-row">
+                  <input type="text" id="cfg-blacklist-input" class="retro-input" style="flex:1" placeholder="e.g. chrome.exe, discord.exe, brave" />
+                  <button class="arc-btn btn-mini" id="btn-blacklist-add">ADD</button>
+                </div>
+                <div class="c-muted" style="font-size:11px">Blacklisted apps are ignored completely so GrindOS tracks the window behind them (e.g. a PDF reader behind your browser).</div>
+                <div class="blacklist-quick" id="blacklist-quick">
+                  <button class="arc-btn btn-mini bl-quick" data-bl="chrome.exe">Chrome</button>
+                  <button class="arc-btn btn-mini bl-quick" data-bl="msedge.exe">Edge</button>
+                  <button class="arc-btn btn-mini bl-quick" data-bl="brave.exe">Brave</button>
+                  <button class="arc-btn btn-mini bl-quick" data-bl="firefox.exe">Firefox</button>
+                  <button class="arc-btn btn-mini bl-quick" data-bl="discord.exe">Discord</button>
+                  <button class="arc-btn btn-mini bl-quick" data-bl="spotify.exe">Spotify</button>
+                </div>
+                <div class="blacklist-chips" id="blacklist-chips"></div>
+              </div>
             </div>
           </article>
 
