@@ -817,7 +817,7 @@ class Win32Tracker:
         z = 0
 
         def callback(hwnd, lparam):
-            nonlocal z
+            nonlocal z, incognito_found
             ihwnd = int(hwnd)
             if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
                 return True

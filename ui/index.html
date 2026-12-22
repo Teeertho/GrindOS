@@ -21,7 +21,7 @@
           <span class="status-led" id="status-led"></span>
           <span class="pixel brand-name">GRIND<span class="c-accent">OS</span></span>
         </div>
-        <span class="rom-tag mono">v2.0.0</span>
+        <span class="rom-tag mono">v2.1.0</span>
       </div>
 
       <div class="hud-stats">
@@ -110,6 +110,14 @@
           </div>
           <div class="qcmd-sep"></div>
           <div class="qcmd-group">
+            <span class="qcmd-lbl pixel">BREAK</span>
+            <button class="arc-btn btn-mini q-brk" data-qb="5">5m</button>
+            <button class="arc-btn btn-mini q-brk" data-qb="10">10m</button>
+            <button class="arc-btn btn-mini q-brk" data-qb="15">15m</button>
+            <button class="arc-btn btn-mini q-brk" data-qb="20">20m</button>
+          </div>
+          <div class="qcmd-sep"></div>
+          <div class="qcmd-group">
             <span class="qcmd-lbl pixel">AFK</span>
             <button class="arc-btn btn-mini q-idle" data-qi="10">10s</button>
             <button class="arc-btn btn-mini q-idle" data-qi="30">30s</button>
@@ -194,28 +202,40 @@
                 </svg>
               </div>
               <div class="clock-info">
-                <div class="clock-sub-row">
-                  <div>
-                    <div class="clock-sub">PRODUCTIVE TODAY</div>
-                    <div class="hero-timer mono" id="hero-productive-clock">00:00:00</div>
+                <div class="hero-cockpit">
+                  <div class="pomo-dial-wrap">
+                    <svg class="pomo-dial-svg" viewBox="0 0 120 120" width="112" height="112" aria-label="Pomodoro radial progress">
+                      <circle class="dial-track" cx="60" cy="60" r="48" fill="none" stroke-width="12" />
+                      <circle class="dial-arc" id="pomo-dial-arc" cx="60" cy="60" r="48" fill="none" stroke-width="12" stroke-dasharray="301.59" stroke-dashoffset="301.59" transform="rotate(-90 60 60)" />
+                    </svg>
+                    <div class="dial-center">
+                      <div class="dial-phase pixel" id="pomo-dial-phase">POMO</div>
+                      <div class="dial-time mono" id="pomo-phase-lbl">50:00</div>
+                    </div>
+                    <div class="pomo-btns dial-btns">
+                      <button class="arc-btn btn-mini" id="btn-pomo-toggle">PAUSE</button>
+                      <button class="arc-btn btn-mini" id="btn-pomo-reset">RESET</button>
+                      <button class="arc-btn btn-mini hidden" id="btn-pomo-skip">SKIP</button>
+                    </div>
                   </div>
-                  <div class="waste-mini-box">
-                    <div class="clock-sub c-danger">WASTED / AFK</div>
-                    <div class="waste-timer mono c-danger" id="hero-wasted-clock">00:00:00</div>
-                  </div>
-                </div>
-                <div class="mono c-muted" id="hero-active-total" style="font-size:11px;margin-top:2px">ACTIVE: 00:00:00</div>
-                <div class="pet-dialogue" id="pet-dialogue">Tracking Monitor 1. Ready to roll!</div>
-                <div class="pomo-strip" id="pomo-strip">
-                  <div class="pomo-top mono">
-                    <span id="pomo-phase-lbl" class="c-accent" style="font-weight:800">POMO 50:00</span>
-                    <span id="pomo-done-lbl" class="c-gold" style="font-weight:800">DONE: 0 · NEXT +288XP</span>
-                  </div>
-                  <div class="meter-frame sm"><div class="meter-fill fill-xp" id="pomo-bar" style="width:0%"></div></div>
-                  <div class="pomo-btns">
-                    <button class="arc-btn btn-mini" id="btn-pomo-toggle">PAUSE</button>
-                    <button class="arc-btn btn-mini" id="btn-pomo-reset">RESET</button>
-                    <button class="arc-btn btn-mini hidden" id="btn-pomo-skip">SKIP BRK</button>
+                  <div class="clock-stats-col">
+                    <div class="clock-sub-row">
+                      <div>
+                        <div class="clock-sub">PRODUCTIVE TODAY</div>
+                        <div class="hero-timer mono" id="hero-productive-clock">00:00:00</div>
+                      </div>
+                      <div class="waste-mini-box">
+                        <div class="clock-sub c-danger">WASTED / AFK</div>
+                        <div class="waste-timer mono c-danger" id="hero-wasted-clock">00:00:00</div>
+                      </div>
+                    </div>
+                    <div class="dash-pills-row mono">
+                      <span class="dash-pill gold" id="pomo-done-lbl">DONE: 0</span>
+                      <span class="dash-pill danger" id="pomo-pen-lbl">PENALTIES: 0</span>
+                      <span class="dash-pill accent" id="pomo-next-lbl">NEXT: +288 XP</span>
+                      <span class="dash-pill muted" id="hero-active-total">ACTIVE: 00:00:00</span>
+                    </div>
+                    <div class="pet-dialogue" id="pet-dialogue">Tracking Monitor 1. Ready to roll!</div>
                   </div>
                 </div>
               </div>
@@ -246,10 +266,17 @@
                   <div class="meter-frame lg"><div class="meter-fill fill-combo" id="combo-bar" style="width: 0%"></div></div>
                 </div>
                 <div class="idle-block" id="idle-block">
-                  <div class="meter-head"><span id="idle-status-text">AFK SENSOR</span><button class="idle-limit-btn" id="btn-jump-idle-cfg">LIMIT: <strong id="idle-limit-badge">10s</strong> ⚙</button></div>
+                  <div class="meter-head"><span id="idle-status-text">AFK SENSOR</span><span class="mono c-muted" style="font-size:11px">LIMIT: <strong id="idle-limit-badge">10s</strong></span></div>
                   <div class="meter-frame lg"><div class="meter-fill fill-idle" id="idle-bar" style="width: 0%"></div></div>
                   <div class="meter-foot"><span id="idle-elapsed-text">0.0s inactive</span><span id="idle-today-text">AFK: 00:00</span></div>
                 </div>
+              </div>
+              <div class="today-pie-strip" id="today-pie-strip">
+                <div class="pie-svg-wrap">
+                  <svg id="today-pie-svg" viewBox="0 0 100 100" width="84" height="84" aria-label="Today time split"></svg>
+                  <div class="pie-center-lbl mono" id="today-pie-pct">100%</div>
+                </div>
+                <div class="pie-legend mono" id="today-pie-legend"></div>
               </div>
             </div>
           </article>
@@ -429,13 +456,29 @@
           </div>
           <div class="box-pad"><div class="bar-chart-7d" id="chart-7d"></div></div>
         </article>
-        <article class="box mb-md">
-          <div class="box-title-bar">
-            <span class="pixel xs">7-DAY POMODORO SPRINTS</span>
-            <span class="cfg-live-val mono" id="pomo-week-summary">0 sprints</span>
-          </div>
-          <div class="box-pad"><div class="bar-chart-7d pomo-chart" id="chart-pomo-7d"></div></div>
-        </article>
+        <div class="history-bottom-grid" style="margin-bottom:14px">
+          <article class="box">
+            <div class="box-title-bar">
+              <span class="pixel xs">7-DAY POMODORO SPRINTS</span>
+              <span class="cfg-live-val mono" id="pomo-week-summary">0 sprints</span>
+            </div>
+            <div class="box-pad"><div class="bar-chart-7d pomo-chart" id="chart-pomo-7d"></div></div>
+          </article>
+          <article class="box">
+            <div class="box-title-bar"><span class="pixel xs">POMODORO PIE &amp; XP TREND</span></div>
+            <div class="box-pad pomo-analytics-row">
+              <div class="pie-svg-wrap">
+                <svg id="pomo-pie-svg" viewBox="0 0 100 100" width="108" height="108" aria-label="Pomodoro completed vs penalties"></svg>
+                <div class="pie-center-lbl mono" id="pomo-pie-center">0</div>
+              </div>
+              <div style="flex:1;min-width:140px">
+                <div class="mono c-muted" style="font-size:10px;margin-bottom:4px">7-DAY XP SPARKLINE</div>
+                <svg id="xp-spark-svg" viewBox="0 0 220 68" width="100%" height="68" aria-label="7-day XP trend"></svg>
+                <div class="pie-legend mono" id="pomo-pie-legend" style="margin-top:6px"></div>
+              </div>
+            </div>
+          </article>
+        </div>
         <div class="history-bottom-grid">
           <article class="box"><div class="box-title-bar"><span class="pixel xs">LIFETIME</span></div><div class="box-pad"><div class="lifetime-stats" id="lifetime-stats"></div></div></article>
           <article class="box"><div class="box-title-bar"><span class="pixel xs">RECENT RUNS</span></div><div class="box-pad"><div class="sessions-list" id="sessions-list"></div></div></article>
@@ -701,6 +744,11 @@
               <div class="field-group">
                 <label class="field-label">BREAK DURATION (5–30 MIN): <strong id="cfg-pomo-brk-readout">10 min</strong></label>
                 <input type="range" id="cfg-pomo-brk-slider" min="5" max="30" step="1" value="10" class="retro-slider" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">AFK PENALTY LIMIT INSIDE POMODORO (MIN): <strong id="cfg-pomo-pen-readout">1 min</strong></label>
+                <input type="range" id="cfg-pomo-pen-slider" min="1" max="15" step="1" value="1" class="retro-slider" />
+                <div class="c-muted" style="font-size:11px">Default is <strong>1 min</strong> — if you go AFK past this inside an active sprint, you lose XP &amp; Gold and log a penalty!</div>
               </div>
               <label class="toggle-row">
                 <div><div class="toggle-title">Chill Sprint Rule (Count Neutral Apps)</div><div class="toggle-desc">Keep Pomodoro ticking on File Explorer, PDFs &amp; neutral research tools.</div></div>

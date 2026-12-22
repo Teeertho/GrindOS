@@ -333,6 +333,7 @@ function renderAll(d) {
   }
   // Quick Command Bar active states
   document.querySelectorAll(".q-pomo").forEach((b) => b.classList.toggle("active", Number(b.dataset.qp) === Number(settings.pomo_work_min || 50)));
+  document.querySelectorAll(".q-brk").forEach((b) => b.classList.toggle("active", Number(b.dataset.qb) === Number(settings.pomo_break_min || 10)));
   document.querySelectorAll(".q-idle").forEach((b) => b.classList.toggle("active", Number(b.dataset.qi) === Number(settings.idle_threshold_sec || 10)));
   const qCt = document.getElementById("q-btn-ct");
   if (qCt) { const on = Boolean(settings.widget_click_through); qCt.textContent = on ? "CT: ON" : "CT: OFF"; qCt.classList.toggle("active", on); }
@@ -365,6 +366,40 @@ function renderAll(d) {
   if (state.activeTab === "shop") renderShopTab(d);
   if (state.activeTab === "history") renderHistoryTab(d);
   syncConfigForm(d);
+}
+
+function renderDonutSvg(svgEl, slices, trackColor = "var(--bg)") {
+  if (!svgEl) return;
+  const r = 36, cx = 50, cy = 50, circ = 2 * Math.PI * r;
+  const total = slices.reduce((a, s) => a + Math.max(0, Number(s.val || 0)), 0);
+  if (total <= 0) {
+    svgEl.innerHTML = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${trackColor}" stroke-width="18" />`;
+    return;
+  }
+  let offset = 0;
+  let html = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${trackColor}" stroke-width="18" />`;
+  for (const s of slices) {
+    const v = Math.max(0, Number(s.val || 0));
+    if (v <= 0) continue;
+    const len = (v / total) * circ;
+    html += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="18" stroke-dasharray="${len.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" />`;
+    offset += len;
+  }
+  svgEl.innerHTML = html;
+}
+
+function renderXpSparkline(svgEl, hist) {
+  if (!svgEl) return;
+  const vals = (hist || []).map((x) => Number(x.xp_earned || 0));
+  if (!vals.length) { svgEl.innerHTML = ""; return; }
+  const W = 220, H = 68, pad = 8;
+  const maxV = Math.max(10, ...vals);
+  const step = vals.length > 1 ? (W - pad * 2) / (vals.length - 1) : 0;
+  const pts = vals.map((v, i) => [Math.round(pad + i * step), Math.round(H - pad - (v / maxV) * (H - pad * 2))]);
+  const poly = pts.map((p) => p.join(",")).join(" ");
+  const area = `${pad},${H - pad} ${poly} ${pts[pts.length - 1][0]},${H - pad}`;
+  const dots = pts.map((p, i) => `<rect x="${p[0] - 3}" y="${p[1] - 3}" width="6" height="6" fill="var(--gold)" stroke="var(--border)" stroke-width="1"><title>${(hist[i] && hist[i].label) || ""}: ${Math.round(vals[i])} XP</title></rect>`).join("");
+  svgEl.innerHTML = `<polygon points="${area}" fill="var(--bg2)" stroke="none" /><polyline points="${poly}" fill="none" stroke="var(--accent)" stroke-width="3" />${dots}`;
 }
 
 function renderHudTab(d) {
@@ -405,12 +440,50 @@ function renderHudTab(d) {
   if (pomo) {
     const pRem = Number(pomo.remaining_sec ?? (pomo.work_min || 50) * 60);
     const pTot = Math.max(1, Number(pomo.total_sec ?? (pomo.work_min || 50) * 60));
-    const pPct = Math.max(0, Math.min(100, (1 - pRem / pTot) * 100));
-    document.getElementById("pomo-phase-lbl").textContent = `${pomo.phase === "break" ? "BREAK" : "POMO"} ${fmtMMSS(pRem)}${pomo.running ? "" : " (PAUSED)"}`;
-    document.getElementById("pomo-done-lbl").textContent = `DONE: ${pomo.completed_today || 0} · NEXT +${pomo.next_xp || 0}XP`;
-    document.getElementById("pomo-bar").style.width = `${pPct}%`;
+    const frac = Math.max(0, Math.min(1, 1 - pRem / pTot));
+    const circ = 2 * Math.PI * 48; // 301.59
+    const arc = document.getElementById("pomo-dial-arc");
+    if (arc) {
+      arc.setAttribute("stroke-dashoffset", String((circ * (1 - frac)).toFixed(2)));
+      arc.classList.toggle("is-break", pomo.phase === "break");
+      arc.classList.toggle("is-warn", isBlocked || isPrivate || isIdle);
+    }
+    const phEl = document.getElementById("pomo-dial-phase");
+    if (phEl) phEl.textContent = pomo.phase === "break" ? "BREAK" : (pomo.running ? "SPRINT" : "PAUSED");
+    document.getElementById("pomo-phase-lbl").textContent = fmtMMSS(pRem);
+    document.getElementById("pomo-done-lbl").textContent = `DONE: ${pomo.completed_today || 0}`;
+    const penCount = Number(pomo.penalties_today || 0);
+    const penEl = document.getElementById("pomo-pen-lbl");
+    if (penEl) {
+      penEl.textContent = `PENALTIES: ${penCount}`;
+      penEl.classList.toggle("zero", penCount === 0);
+    }
+    const nextEl = document.getElementById("pomo-next-lbl");
+    if (nextEl) nextEl.textContent = `NEXT: +${pomo.next_xp || 0} XP`;
     document.getElementById("btn-pomo-toggle").textContent = pomo.running ? "PAUSE" : "START";
     document.getElementById("btn-pomo-skip").classList.toggle("hidden", pomo.phase !== "break");
+  }
+  // Today Time Breakdown Donut / Pie Chart!
+  const pSec = Number(today.productive_sec || 0);
+  const nSec = Number(today.neutral_sec || 0);
+  const uSec = Number(today.unproductive_sec || 0);
+  const iSec = Number(today.idle_sec || 0);
+  renderDonutSvg(document.getElementById("today-pie-svg"), [
+    { val: pSec, color: "var(--good)" },
+    { val: nSec, color: "var(--accent)" },
+    { val: uSec, color: "var(--danger)" },
+    { val: iSec, color: "var(--gold)" },
+  ]);
+  const pctEl = document.getElementById("today-pie-pct");
+  if (pctEl) pctEl.textContent = `${today.focus_score ?? 100}%`;
+  const legEl = document.getElementById("today-pie-legend");
+  if (legEl) {
+    legEl.innerHTML = [
+      ["var(--good)", "PROD", fmtShort(pSec)],
+      ["var(--accent)", "NEUT", fmtShort(nSec)],
+      ["var(--danger)", "WASTE", fmtShort(uSec)],
+      ["var(--gold)", "AFK", fmtShort(iSec)],
+    ].map(([c, l, v]) => `<span class="pie-leg-item"><i class="pie-swatch" style="background:${c}"></i>${l}: ${v}</span>`).join("");
   }
   document.getElementById("tracked-mon-label").textContent = tracked.monitor_label || "MON 1";
   document.getElementById("tracked-glyph").textContent = appCode(isPrivate ? "PRIVATE" : isBlocked ? "BLK" : isIdle ? "IDLE" : tracked.app_name || "", tracked.process_name || "");
@@ -692,6 +765,20 @@ function renderHistoryTab(d) {
       return `<div class="chart-col" title="${day.completed} completed (${day.minutes}m, +${Math.round(day.xp)} XP)"><div class="chart-val mono">${day.completed || 0}</div><div class="chart-stack"><div class="stack-seg prod" style="height:${h}"></div></div><div class="chart-day">${day.label}</div></div>`;
     }).join("");
   }
+  const pomoToday = d.pomodoro || { completed_today: 0, penalties_today: 0 };
+  const pDone = Number(pomoToday.completed_today || 0);
+  const pPen = Number(pomoToday.penalties_today || 0);
+  renderDonutSvg(document.getElementById("pomo-pie-svg"), [
+    { val: pDone, color: "var(--good)" },
+    { val: pPen, color: "var(--danger)" },
+  ]);
+  const pCenter = document.getElementById("pomo-pie-center");
+  if (pCenter) pCenter.textContent = `${pDone}/${pDone + pPen}`;
+  const pLeg = document.getElementById("pomo-pie-legend");
+  if (pLeg) {
+    pLeg.innerHTML = `<span class="pie-leg-item"><i class="pie-swatch" style="background:var(--good)"></i>DONE: ${pDone}</span><span class="pie-leg-item"><i class="pie-swatch" style="background:var(--danger)"></i>PENALTIES: ${pPen}</span>`;
+  }
+  renderXpSparkline(document.getElementById("xp-spark-svg"), hist);
   const p = d.profile;
   document.getElementById("lifetime-stats").innerHTML = `
     <div class="life-box"><div class="life-lbl">TOTAL FOCUS</div><div class="life-val">${fmtShort(p.total_productive_sec)}</div></div>
@@ -738,6 +825,9 @@ function syncConfigForm(d) {
   if (pWOut) pWOut.textContent = `${pW} min`;
   const pBOut = document.getElementById("cfg-pomo-brk-readout");
   if (pBOut) pBOut.textContent = `${pB} min`;
+  const pPenMin = Number(s.pomo_afk_penalty_min ?? 1);
+  const pPenOut = document.getElementById("cfg-pomo-pen-readout");
+  if (pPenOut) pPenOut.textContent = `${pPenMin} min`;
   const pPrev = document.getElementById("cfg-pomo-preview");
   if (pPrev) {
     const xpEst = Math.round(90 * Math.pow(pW / 25, 1.68));
@@ -780,6 +870,8 @@ function syncConfigForm(d) {
   if (pWSlider) pWSlider.value = s.pomo_work_min ?? 50;
   const pBSlider = document.getElementById("cfg-pomo-brk-slider");
   if (pBSlider) pBSlider.value = s.pomo_break_min ?? 10;
+  const pPenSlider = document.getElementById("cfg-pomo-pen-slider");
+  if (pPenSlider) pPenSlider.value = s.pomo_afk_penalty_min ?? 1;
   document.getElementById("cfg-widget-spotify").checked = Boolean(s.widget_spotify !== false);
   document.getElementById("cfg-desktop-popups").checked = Boolean(s.desktop_popups !== false);
   document.getElementById("cfg-close-tray").checked = Boolean(s.close_to_tray !== false);
@@ -847,10 +939,6 @@ async function poll() {
 function bindEvents() {
   document.querySelectorAll(".nav-tab").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
   document.querySelectorAll("[data-nav-jump]").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.navJump)));
-  document.getElementById("btn-jump-idle-cfg").addEventListener("click", () => {
-    switchTab("config");
-    document.getElementById("idle-config-card").scrollIntoView({ behavior: "smooth", block: "center" });
-  });
 
   // Hideable panel chips & close X buttons
   document.querySelectorAll(".chip-tgl[data-panel]").forEach((btn) => {
@@ -1068,9 +1156,16 @@ function bindEvents() {
     qCmd.addEventListener("click", async (e) => {
       const pm = e.target.closest(".q-pomo");
       if (pm) { SFX.click(); await saveSetting({ pomo_work_min: Number(pm.dataset.qp) }, `Sprint: ${pm.dataset.qp}m`); poll(); return; }
+      const brk = e.target.closest(".q-brk");
+      if (brk) { SFX.click(); await saveSetting({ pomo_break_min: Number(brk.dataset.qb) }, `Break: ${brk.dataset.qb}m`); poll(); return; }
       const idl = e.target.closest(".q-idle");
       if (idl) { SFX.click(); await saveSetting({ idle_threshold_sec: Number(idl.dataset.qi) }, `AFK limit: ${idl.dataset.qi}s`); poll(); return; }
     });
+  }
+  const pPenIn = document.getElementById("cfg-pomo-pen-slider");
+  if (pPenIn) {
+    pPenIn.addEventListener("input", (e) => { document.getElementById("cfg-pomo-pen-readout").textContent = `${e.target.value} min`; });
+    pPenIn.addEventListener("change", (e) => saveSetting({ pomo_afk_penalty_min: Number(e.target.value) }, `Pomodoro AFK penalty: ${e.target.value} min`));
   }
   const qBtnCt = document.getElementById("q-btn-ct");
   if (qBtnCt) qBtnCt.addEventListener("click", async () => {

@@ -112,7 +112,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "widget_quote_scale": 100,         # Quote text scale inside Mini HUD widget (60..220%)
     "pomo_work_min": 50,               # Customizable Pomodoro work duration (25..120 min)
     "pomo_break_min": 10,              # Customizable Pomodoro break duration (5..30 min)
-    "pomo_afk_penalty_min": 5,         # AFK penalty threshold inside active Pomodoro (minutes)
+    "pomo_afk_penalty_min": 1,         # AFK penalty threshold inside active Pomodoro (default 1 min!)
     "widget_cat": False,               # Legacy mini-cat inside HUD (now separate roaming pet!)
     "widget_spotify": True,            # Show live Spotify / SpotiFast track inside Mini HUD overlay
     "widget_x": None,                  # Saved Mini HUD X position
@@ -632,6 +632,15 @@ class GrindDatabase:
                 )
                 cur.execute(
                     "INSERT OR REPLACE INTO settings(key, value) VALUES('v165_cleared_site_defaults', 'true')"
+                )
+            # One-time v2.1.0 migration: default Pomodoro AFK penalty to 1 minute
+            mig210 = cur.execute("SELECT value FROM settings WHERE key='v210_pomo_afk_1m'").fetchone()
+            if not mig210:
+                cur.execute(
+                    "INSERT OR REPLACE INTO settings(key, value) VALUES('pomo_afk_penalty_min', '1')"
+                )
+                cur.execute(
+                    "INSERT OR REPLACE INTO settings(key, value) VALUES('v210_pomo_afk_1m', 'true')"
                 )
             self._recompute_today_totals(t_now)
             # Rewards

@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 
 import webview
 
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
 BASE_DIR = Path(__file__).parent
 BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
 EXPORT_DIR = (
@@ -611,11 +611,11 @@ class GrindEngine:
                         "category": cat,
                     }
 
-            # Customizable Pomodoro Countdown + 1-Min Warning + AFK Penalty + Pet Reaction + Persistence!
+            # Customizable Pomodoro Countdown + Pre-Penalty Warning + AFK Penalty (default 1 min!) + Pet Reaction!
             pomo_work_min = max(25, min(120, int(settings.get("pomo_work_min", 50))))
             pomo_break_min = max(5, min(30, int(settings.get("pomo_break_min", 10))))
-            pomo_pen_sec = max(60, int(settings.get("pomo_afk_penalty_min", 5)) * 60)
-            pomo_warn_sec = max(30, pomo_pen_sec - 60)
+            pomo_pen_sec = max(60, int(settings.get("pomo_afk_penalty_min", 1)) * 60)
+            pomo_warn_sec = max(45, pomo_pen_sec - 60) if pomo_pen_sec > 60 else 45
             pomo_count_neutral = bool(settings.get("pomo_count_neutral", False))
             if self.pomo_running and dt_sec > 0.05 and self.work_mode and not incognito_paused and not blacklist_paused:
                 if self.pomo_phase == "work":
@@ -623,13 +623,14 @@ class GrindEngine:
                         self.pomo_idle_sec += dt_sec
                         if self.pomo_idle_sec >= pomo_warn_sec and not self.pomo_warned and not self.pomo_penalty_applied:
                             self.pomo_warned = True
+                            rem_s = max(5, int(pomo_pen_sec - self.pomo_idle_sec))
                             self._fire_popup(
-                                "1 MIN AFK WARNING!",
+                                "AFK PENALTY WARNING!",
                                 "Move mouse to save sprint!",
-                                f"Penalty in {max(10, int(pomo_pen_sec - self.pomo_idle_sec))}s",
+                                f"XP penalty in {rem_s}s",
                                 "idle", "compact", settings.get("active_theme", "pastel_pop"),
                             )
-                            self.logger.log("POMO", f"1-min AFK warning at {int(self.pomo_idle_sec)}s", level="WARN")
+                            self.logger.log("POMO", f"AFK warning at {int(self.pomo_idle_sec)}s (penalty in {rem_s}s)", level="WARN")
                         if self.pomo_idle_sec >= pomo_pen_sec and not self.pomo_penalty_applied:
                             self.pomo_penalty_applied = True
                             pen = self.db.apply_pomodoro_afk_penalty(pomo_work_min, self.pomo_idle_sec)
@@ -1266,7 +1267,7 @@ def main():
 
     db = GrindDatabase()
     logger = GrindLogger()
-    logger.log("SESSION", "=== GrindOS v1.7.0 Started ===")
+    logger.log("SESSION", f"=== GrindOS v{APP_VERSION} Started ===")
     settings = db.get_settings()
     tracker = Win32Tracker(self_title_marker="GrindOS")
     window_ref: Dict[str, Any] = {}
