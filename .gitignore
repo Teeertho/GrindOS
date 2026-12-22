@@ -1,0 +1,19 @@
+# Runtime data & local user DB
+data/
+*.db
+*.db-shm
+*.db-wal
+*.csv
+
+# Build artifacts
+build/
+dist/
+*.spec
+__pycache__/
+*.pyc
+*.pyo
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/

@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="arcade_neon">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GrindOS — Arcade Productivity Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&family=Press+Start+2P&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Background Effects -->
+  <div class="bg-grid" aria-hidden="true"></div>
+  <div class="bg-glow" aria-hidden="true"></div>
+  <div class="scanlines" id="scanlines" aria-hidden="true"></div>
+  <canvas id="fx-canvas" aria-hidden="true"></canvas>
+
+  <!-- App Shell -->
+  <div class="shell">
+    <!-- Top Arcade HUD Bar -->
+    <header class="hud-bar">
+      <div class="brand-wrap">
+        <div class="brand-badge">
+          <span class="brand-dot" id="status-led"></span>
+          <span class="pixel-font brand-name">GRIND<span class="accent">OS</span></span>
+        </div>
+        <span class="brand-ver mono">v1.0</span>
+      </div>
+
+      <div class="hud-stats">
+        <div class="hud-level" title="Player Level & XP">
+          <div class="lvl-pill pixel-font" id="hud-level">LVL 1</div>
+          <div class="xp-stack">
+            <div class="xp-meta">
+              <span class="xp-rank mono" id="hud-rank">ROOKIE PIXEL</span>
+              <span class="xp-nums mono" id="hud-xp-text">0 / 90 XP</span>
+            </div>
+            <div class="bar-track xp-track">
+              <div class="bar-fill xp-fill" id="hud-xp-bar" style="width: 0%"></div>
+              <div class="bar-shimmer"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-pill coin-pill" title="Earned Coins">
+          <span class="coin-icon">◆</span>
+          <span class="mono bold" id="hud-coins">0</span>
+        </div>
+
+        <div class="hud-pill combo-pill" id="hud-combo-pill" title="Uninterrupted Focus Multiplier">
+          <span class="mono bold" id="hud-combo-mult">1.0x</span>
+        </div>
+
+        <div class="hud-pill streak-pill" title="Daily Streak">
+          <span class="streak-icon">🔥</span>
+          <span class="mono bold" id="hud-streak">0d</span>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button class="icon-btn" id="btn-sound" title="Toggle Retro SFX">
+          <span id="sound-icon">🔊</span>
+        </button>
+        <button class="power-btn mode-work" id="btn-mode-toggle" title="Switch between Work Tracking & Chill Mode">
+          <span class="power-dot"></span>
+          <span class="pixel-font power-label" id="power-label">TRACKING</span>
+        </button>
+        <button class="icon-btn quit-btn" id="btn-quit" title="Save Session & Turn Off GrindOS">⏻</button>
+      </div>
+    </header>
+
+    <!-- Nav Tabs -->
+    <nav class="nav-rail" role="tablist">
+      <button class="nav-tab active" data-tab="hud"><span class="tab-glyph">◈</span> HUD</button>
+      <button class="nav-tab" data-tab="apps"><span class="tab-glyph">▤</span> APPS</button>
+      <button class="nav-tab" data-tab="quests"><span class="tab-glyph">★</span> QUESTS <span class="tab-badge hidden" id="quest-badge">0</span></button>
+      <button class="nav-tab" data-tab="shop"><span class="tab-glyph">◆</span> SHOP</button>
+      <button class="nav-tab" data-tab="history"><span class="tab-glyph">▥</span> STATS</button>
+      <button class="nav-tab" data-tab="config"><span class="tab-glyph">⚙</span> CONFIG</button>
+      <div class="nav-spacer"></div>
+      <div class="nav-monitor-chip mono" id="nav-mon-chip">MON 1 LOCKED</div>
+    </nav>
+
+    <!-- Main Scroll Area -->
+    <main class="viewport">
+      <!-- ==================== TAB 1: HUD ==================== -->
+      <section class="tab-panel active" id="tab-hud">
+        <!-- Hero Status Grid -->
+        <div class="hud-hero-grid">
+          <!-- Companion + Active State Card -->
+          <article class="card companion-card" id="companion-card" data-state="active">
+            <div class="card-corner tl"></div><div class="card-corner br"></div>
+            <div class="companion-stage">
+              <div class="pet-aura" id="pet-aura"></div>
+              <svg id="pet-svg" viewBox="0 0 120 120" class="pet-svg" aria-label="Focus Companion">
+                <!-- Shadow -->
+                <ellipse cx="60" cy="108" rx="34" ry="6" fill="rgba(0,0,0,0.45)" class="pet-shadow" />
+                <!-- Body Group -->
+                <g class="pet-body">
+                  <!-- Antenna -->
+                  <line x1="60" y1="22" x2="60" y2="12" stroke="var(--accent)" stroke-width="4" stroke-linecap="square" />
+                  <rect x="55" y="6" width="10" height="8" fill="var(--gold)" class="pet-bulb" />
+                  <!-- Monitor Shell -->
+                  <rect x="18" y="22" width="84" height="62" rx="10" fill="var(--surface-3)" stroke="var(--accent)" stroke-width="4" />
+                  <!-- Inner Screen -->
+                  <rect x="26" y="30" width="68" height="46" rx="5" fill="#080b14" />
+                  <!-- Screen scanline sheen -->
+                  <rect x="28" y="34" width="64" height="4" fill="rgba(255,255,255,0.06)" />
+                  <!-- Eyes: Active -->
+                  <g class="eyes-group eyes-active">
+                    <rect x="37" y="42" width="14" height="14" rx="2" fill="var(--accent)" />
+                    <rect x="69" y="42" width="14" height="14" rx="2" fill="var(--accent)" />
+                    <rect x="39" y="44" width="5" height="5" fill="#ffffff" />
+                    <rect x="71" y="44" width="5" height="5" fill="#ffffff" />
+                    <rect x="48" y="64" width="24" height="4" fill="var(--lime)" />
+                  </g>
+                  <!-- Eyes: Focused / Combo -->
+                  <g class="eyes-group eyes-combo">
+                    <polygon points="35,44 53,48 53,56 35,56" fill="var(--gold)" />
+                    <polygon points="85,44 67,48 67,56 85,56" fill="var(--gold)" />
+                    <rect x="46" y="63" width="28" height="5" fill="var(--lime)" />
+                  </g>
+                  <!-- Eyes: Idle / Sleepy -->
+                  <g class="eyes-group eyes-idle">
+                    <rect x="37" y="50" width="14" height="4" fill="var(--danger)" />
+                    <rect x="69" y="50" width="14" height="4" fill="var(--danger)" />
+                    <rect x="52" y="64" width="16" height="5" rx="2" fill="var(--danger)" />
+                  </g>
+                  <!-- Eyes: Chill Sunglasses -->
+                  <g class="eyes-group eyes-chill">
+                    <rect x="33" y="42" width="22" height="13" fill="#05070d" stroke="var(--accent)" stroke-width="2" />
+                    <rect x="65" y="42" width="22" height="13" fill="#05070d" stroke="var(--accent)" stroke-width="2" />
+                    <rect x="55" y="45" width="10" height="4" fill="var(--accent)" />
+                    <line x1="36" y1="45" x2="42" y2="52" stroke="rgba(255,255,255,0.65)" stroke-width="2" />
+                    <line x1="68" y1="45" x2="74" y2="52" stroke="rgba(255,255,255,0.65)" stroke-width="2" />
+                    <path d="M47 64 Q60 72 73 64" fill="none" stroke="var(--lime)" stroke-width="3.5" stroke-linecap="round" />
+                  </g>
+                  <!-- Eyes: Side-eye Unproductive -->
+                  <g class="eyes-group eyes-unprod">
+                    <rect x="37" y="45" width="14" height="10" fill="var(--magenta)" />
+                    <rect x="69" y="45" width="14" height="10" fill="var(--magenta)" />
+                    <rect x="44" y="47" width="6" height="6" fill="#080b14" />
+                    <rect x="76" y="47" width="6" height="6" fill="#080b14" />
+                    <rect x="49" y="65" width="22" height="3" fill="var(--magenta)" />
+                  </g>
+                  <!-- Stand & Feet -->
+                  <rect x="49" y="84" width="22" height="10" fill="var(--surface-3)" stroke="var(--border)" stroke-width="2" />
+                  <rect x="36" y="93" width="48" height="8" rx="3" fill="var(--surface-3)" stroke="var(--accent)" stroke-width="2" />
+                  <!-- Chill Boba Cup -->
+                  <g class="pet-prop-chill">
+                    <rect x="92" y="68" width="16" height="22" rx="2" fill="#f7d6a5" stroke="#080b14" stroke-width="2" />
+                    <rect x="90" y="64" width="20" height="6" fill="var(--magenta)" />
+                    <line x1="100" y1="53" x2="103" y2="65" stroke="var(--lime)" stroke-width="3" />
+                  </g>
+                </g>
+                <!-- Floating Zzz for idle -->
+                <g class="pet-zzz pixel-font">
+                  <text x="86" y="26" fill="var(--danger)" font-size="11">Z</text>
+                  <text x="97" y="16" fill="var(--danger)" font-size="9">Z</text>
+                </g>
+                <!-- Floating Spark for productive -->
+                <g class="pet-sparks">
+                  <rect x="10" y="34" width="5" height="5" fill="var(--gold)" />
+                  <rect x="106" y="38" width="5" height="5" fill="var(--lime)" />
+                  <rect x="16" y="16" width="4" height="4" fill="var(--accent)" />
+                </g>
+              </svg>
+            </div>
+            <div class="companion-info">
+              <div class="state-badge mono" id="hero-state-badge">● TRACKING ACTIVE</div>
+              <div class="hero-timer mono" id="hero-productive-clock">00:00:00</div>
+              <div class="hero-sub">Productive Time Today</div>
+              <div class="pet-dialogue mono" id="pet-dialogue">Locked onto Monitor 1. Let's cook!</div>
+            </div>
+          </article>
+
+          <!-- Primary Tracked Task (Monitor 1) -->
+          <article class="card task-card" id="task-card">
+            <div class="card-head">
+              <span class="card-title mono">MAIN TASK · <span id="tracked-mon-label">MON 1</span></span>
+              <span class="cat-chip cat-neutral mono" id="tracked-cat-chip">NEUTRAL</span>
+            </div>
+            <div class="tracked-app-row">
+              <div class="app-glyph" id="tracked-glyph">◈</div>
+              <div class="tracked-meta">
+                <div class="tracked-name" id="tracked-app-name">Scanning Monitor 1...</div>
+                <div class="tracked-title mono" id="tracked-window-title">Waiting for active window</div>
+              </div>
+            </div>
+
+            <div class="secondary-strip mono" id="secondary-strip">
+              <span class="sec-tag">MON 2</span>
+              <span class="sec-val" id="secondary-app-text">No secondary window detected</span>
+              <span class="sec-ignored hidden" id="secondary-ignored-tag">IGNORED</span>
+            </div>
+
+            <div class="combo-block">
+              <div class="combo-row mono">
+                <span id="combo-label">COMBO · WARMING UP</span>
+                <span id="combo-mult-text">1.0x XP</span>
+              </div>
+              <div class="bar-track combo-track">
+                <div class="bar-fill combo-fill" id="combo-bar" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <!-- Inactivity / AFK Danger Meter -->
+            <div class="idle-block" id="idle-block">
+              <div class="idle-head mono">
+                <span id="idle-status-text">IDLE SENSOR · ACTIVE</span>
+                <button class="idle-limit-btn mono" id="btn-jump-idle-cfg" title="Click to change inactivity timer">
+                  LIMIT: <strong id="idle-limit-badge">10s</strong> ⚙
+                </button>
+              </div>
+              <div class="bar-track idle-track">
+                <div class="bar-fill idle-fill" id="idle-bar" style="width: 0%"></div>
+              </div>
+              <div class="idle-foot mono">
+                <span id="idle-elapsed-text">0.0s inactive</span>
+                <span id="idle-today-text">AFK today: 00:00</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- KPI Strip -->
+        <div class="kpi-row">
+          <div class="kpi-card">
+            <div class="kpi-label mono">FOCUS SCORE</div>
+            <div class="kpi-value accent mono" id="kpi-focus-score">100%</div>
+            <div class="bar-track mini-track"><div class="bar-fill accent-fill" id="kpi-focus-bar" style="width: 100%"></div></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label mono">UNPRODUCTIVE / AFK</div>
+            <div class="kpi-value danger mono" id="kpi-unprod">00:00</div>
+            <div class="kpi-sub mono" id="kpi-unprod-sub">0s idle · 0s distracting</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label mono">DAILY GOAL</div>
+            <div class="kpi-value lime mono" id="kpi-goal">0%</div>
+            <div class="kpi-sub mono" id="kpi-goal-sub">0m / 180m target</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label mono">XP EARNED TODAY</div>
+            <div class="kpi-value gold mono" id="kpi-xp">+0</div>
+            <div class="kpi-sub mono" id="kpi-coins-sub">+0 coins banked</div>
+          </div>
+        </div>
+
+        <!-- Bottom Grid: Multi-Monitor Radar + Top Apps -->
+        <div class="hud-bottom-grid">
+          <article class="card radar-card">
+            <div class="card-head">
+              <span class="card-title mono">MULTI-MONITOR RADAR</span>
+              <div class="radar-actions">
+                <span class="mono tiny-note" id="radar-mode-tag">MON 1 PRIORITY</span>
+                <button class="chip-btn mono" id="btn-peek-mon1" title="Take an instant ephemeral snapshot of Monitor 1 (never saved)">◉ PEEK</button>
+              </div>
+            </div>
+            <div class="radar-canvas-wrap" id="radar-wrap">
+              <!-- Live scaled monitors injected here -->
+            </div>
+            <div class="peek-drawer hidden" id="peek-drawer">
+              <div class="peek-head mono">
+                <span>LIVE MONITOR 1 SNAPSHOT (EPHEMERAL)</span>
+                <button class="chip-btn" id="btn-close-peek">✕</button>
+              </div>
+              <img id="peek-img" alt="Monitor 1 live preview" />
+            </div>
+          </article>
+
+          <article class="card top-apps-card">
+            <div class="card-head">
+              <span class="card-title mono">TOP APPS TODAY</span>
+              <button class="chip-btn mono" data-nav-jump="apps">ALL →</button>
+            </div>
+            <div class="app-bar-list" id="hud-top-apps">
+              <div class="empty-state mono">Start working on Monitor 1 — your apps &amp; browser sites will appear live!</div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: APPS ==================== -->
+      <section class="tab-panel" id="tab-apps">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title pixel-font">APP &amp; SCREEN LOG</h2>
+            <p class="section-sub">Click any category badge (<span class="lime">PROD</span> / <span class="muted">NEUT</span> / <span class="danger">UNPR</span>) to teach GrindOS what counts as productive.</p>
+          </div>
+          <div class="filter-bar">
+            <input type="text" id="apps-search" class="retro-input mono" placeholder="Search apps or sites..." />
+            <select id="apps-filter" class="retro-select mono">
+              <option value="all">ALL</option>
+              <option value="productive">PRODUCTIVE</option>
+              <option value="neutral">NEUTRAL</option>
+              <option value="unproductive">UNPRODUCTIVE / AFK</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Timeline Ribbon -->
+        <article class="card timeline-card">
+          <div class="card-head">
+            <span class="card-title mono">SESSION TIMELINE RIBBON</span>
+            <div class="timeline-legend mono">
+              <span><i class="dot prod"></i>Prod</span>
+              <span><i class="dot neut"></i>Neutral</span>
+              <span><i class="dot unprod"></i>Unprod</span>
+              <span><i class="dot idle"></i>AFK</span>
+              <span><i class="dot chill"></i>Chill</span>
+            </div>
+          </div>
+          <div class="timeline-ribbon" id="timeline-ribbon"></div>
+        </article>
+
+        <article class="card">
+          <div class="apps-table" id="apps-full-list">
+            <div class="empty-state mono">No activity logged today yet.</div>
+          </div>
+        </article>
+      </section>
+
+      <!-- ==================== TAB 3: QUESTS & ACHIEVEMENTS ==================== -->
+      <section class="tab-panel" id="tab-quests">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title pixel-font">DAILY QUESTS</h2>
+            <p class="section-sub">Knock out missions for bonus XP &amp; Coins every day.</p>
+          </div>
+          <div class="ach-counter mono" id="ach-counter">0 / 18 UNLOCKED</div>
+        </div>
+
+        <div class="quests-grid" id="quests-grid"></div>
+
+        <div class="section-header mt-lg">
+          <div>
+            <h2 class="section-title pixel-font">ACHIEVEMENTS</h2>
+            <p class="section-sub">Milestones across focus streaks, video editing, coding &amp; level ranks.</p>
+          </div>
+        </div>
+
+        <div class="achievements-grid" id="achievements-grid"></div>
+      </section>
+
+      <!-- ==================== TAB 4: REWARDS SHOP ==================== -->
+      <section class="tab-panel" id="tab-shop">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title pixel-font">REWARD SHOP</h2>
+            <p class="section-sub">Spend coins you earn from deep work on guilt-free breaks &amp; retro themes.</p>
+          </div>
+          <div class="hud-pill coin-pill big-coin">
+            <span class="coin-icon">◆</span>
+            <span class="mono bold" id="shop-coins">0</span>
+            <span class="mono muted">COINS</span>
+          </div>
+        </div>
+
+        <h3 class="sub-head mono">CHILL PASSES &amp; REAL-LIFE REWARDS</h3>
+        <div class="rewards-grid" id="rewards-grid"></div>
+
+        <article class="card mt-md">
+          <div class="card-head">
+            <span class="card-title mono">+ CREATE CUSTOM REWARD</span>
+          </div>
+          <form id="custom-reward-form" class="custom-reward-form">
+            <input type="text" id="rw-name" class="retro-input" placeholder="e.g. Order Iced Matcha" maxlength="40" required />
+            <input type="text" id="rw-desc" class="retro-input" placeholder="Short note (optional)" maxlength="100" />
+            <input type="number" id="rw-cost" class="retro-input mono" placeholder="Cost" min="5" max="10000" value="50" required />
+            <button type="submit" class="btn-primary mono">ADD REWARD</button>
+          </form>
+        </article>
+
+        <h3 class="sub-head mono mt-lg">RETRO ARCADE THEMES</h3>
+        <div class="themes-grid" id="themes-grid"></div>
+
+        <article class="card mt-md" id="redemptions-card">
+          <div class="card-head"><span class="card-title mono">RECENT REDEMPTIONS</span></div>
+          <div id="redemptions-list" class="redemptions-list mono"></div>
+        </article>
+      </section>
+
+      <!-- ==================== TAB 5: STATS / HISTORY ==================== -->
+      <section class="tab-panel" id="tab-history">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title pixel-font">7-DAY STATS</h2>
+            <p class="section-sub">Your productive vs idle/distracting battle log across the week.</p>
+          </div>
+          <button class="btn-secondary mono" id="btn-export-csv">↓ EXPORT CSV</button>
+        </div>
+
+        <article class="card chart-card">
+          <div class="card-head">
+            <span class="card-title mono">DAILY BREAKDOWN</span>
+            <div class="timeline-legend mono">
+              <span><i class="dot prod"></i>Productive</span>
+              <span><i class="dot neut"></i>Neutral</span>
+              <span><i class="dot unprod"></i>Unprod</span>
+              <span><i class="dot idle"></i>Idle/AFK</span>
+            </div>
+          </div>
+          <div class="bar-chart-7d" id="chart-7d"></div>
+        </article>
+
+        <div class="history-bottom-grid">
+          <article class="card">
+            <div class="card-head"><span class="card-title mono">LIFETIME RECORD</span></div>
+            <div class="lifetime-stats mono" id="lifetime-stats"></div>
+          </article>
+          <article class="card">
+            <div class="card-head"><span class="card-title mono">RECENT SESSIONS</span></div>
+            <div class="sessions-list mono" id="sessions-list"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 6: CONFIG / SETTINGS ==================== -->
+      <section class="tab-panel" id="tab-config">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title pixel-font">SYSTEM CONFIG</h2>
+            <p class="section-sub">Tune your inactivity timeout, monitor lock, audio &amp; retro visuals.</p>
+          </div>
+        </div>
+
+        <div class="config-grid">
+          <!-- Inactivity Timer Card (prominent!) -->
+          <article class="card config-card highlight-card" id="idle-config-card">
+            <div class="card-head">
+              <span class="card-title mono">⏱ INACTIVITY / IDLE TIMER</span>
+              <span class="cfg-live-val mono" id="cfg-idle-readout">10 sec</span>
+            </div>
+            <p class="cfg-desc">If your mouse cursor and keyboard stay inactive longer than this limit, tracking pauses and inactivity counts as <strong class="danger">Unproductive (AFK)</strong>.</p>
+            <div class="preset-pills" id="idle-presets">
+              <button class="preset-btn mono" data-sec="5">5s</button>
+              <button class="preset-btn mono" data-sec="10">10s</button>
+              <button class="preset-btn mono" data-sec="15">15s</button>
+              <button class="preset-btn mono" data-sec="30">30s</button>
+              <button class="preset-btn mono" data-sec="60">60s</button>
+              <button class="preset-btn mono" data-sec="120">2m</button>
+              <button class="preset-btn mono" data-sec="300">5m</button>
+            </div>
+            <div class="slider-row">
+              <input type="range" id="cfg-idle-slider" min="3" max="300" step="1" value="10" class="retro-slider" />
+              <input type="number" id="cfg-idle-input" min="3" max="600" step="1" value="10" class="retro-input mono num-sm" />
+              <span class="mono muted">sec</span>
+            </div>
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Retroactive Idle Penalty</div>
+                <div class="toggle-desc">When idle triggers, pull those idle seconds back out of the previous app into AFK.</div>
+              </div>
+              <input type="checkbox" id="cfg-retro-idle" class="retro-switch" />
+            </label>
+          </article>
+
+          <!-- Multi-Monitor Priority Card -->
+          <article class="card config-card">
+            <div class="card-head">
+              <span class="card-title mono">▣ MULTI-MONITOR TRACKING</span>
+              <button class="chip-btn mono" id="btn-refresh-mons">↻ REFRESH</button>
+            </div>
+            <p class="cfg-desc">Lock tracking to Monitor 1 so glancing at a browser on Monitor 2 never steals credit from Premiere Pro.</p>
+            <div class="field-group">
+              <label class="mono field-label">TRACKING MODE</label>
+              <select id="cfg-monitor-mode" class="retro-select mono">
+                <option value="primary_only">Main Monitor Only (Ignore Secondary)</option>
+                <option value="active_foreground">Track Active Window Across Any Monitor</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="mono field-label">MAIN MONITOR (MONITOR 1)</label>
+              <select id="cfg-primary-monitor" class="retro-select mono">
+                <option value="">Auto-detect Windows Primary Monitor</option>
+              </select>
+            </div>
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Ignore GrindOS Window</div>
+                <div class="toggle-desc">Keep tracking the app behind GrindOS when checking stats.</div>
+              </div>
+              <input type="checkbox" id="cfg-ignore-self" class="retro-switch" checked />
+            </label>
+          </article>
+
+          <!-- Daily Goal & Gameplay -->
+          <article class="card config-card">
+            <div class="card-head"><span class="card-title mono">★ GOALS &amp; FEEL</span></div>
+            <div class="field-group">
+              <label class="mono field-label">DAILY PRODUCTIVE GOAL (MINUTES)</label>
+              <div class="slider-row">
+                <input type="range" id="cfg-goal-slider" min="30" max="600" step="15" value="180" class="retro-slider" />
+                <input type="number" id="cfg-goal-input" min="15" max="720" step="15" value="180" class="retro-input mono num-sm" />
+                <span class="mono muted">min</span>
+              </div>
+            </div>
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Retro Sound Effects (8-Bit SFX)</div>
+                <div class="toggle-desc">Chiptune alerts for achievements, combo ups, idle warnings &amp; clicks.</div>
+              </div>
+              <input type="checkbox" id="cfg-sound" class="retro-switch" />
+            </label>
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">CRT Scanline Overlay</div>
+                <div class="toggle-desc">Subtle glowing arcade scanlines across the HUD.</div>
+              </div>
+              <input type="checkbox" id="cfg-scanlines" class="retro-switch" />
+            </label>
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Start Tracking on Launch</div>
+                <div class="toggle-desc">Begin Work Mode automatically when you open GrindOS.</div>
+              </div>
+              <input type="checkbox" id="cfg-start-work" class="retro-switch" />
+            </label>
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Achievement &amp; Level Toasts</div>
+                <div class="toggle-desc">Show animated popup banners when you unlock milestones.</div>
+              </div>
+              <input type="checkbox" id="cfg-notifs" class="retro-switch" />
+            </label>
+          </article>
+
+          <!-- Danger / Power Controls -->
+          <article class="card config-card">
+            <div class="card-head"><span class="card-title mono">⏻ POWER &amp; DATA</span></div>
+            <p class="cfg-desc">When you're chilling, flip the top-right switch to <strong>CHILL MODE</strong> or shut GrindOS down completely. It never auto-starts on boot.</p>
+            <div class="btn-stack">
+              <button class="btn-secondary mono" id="btn-test-sfx">♪ TEST RETRO SFX</button>
+              <button class="btn-secondary mono" id="btn-reset-today">↺ RESET TODAY'S STATS</button>
+              <button class="btn-danger mono" id="btn-quit-cfg">⏻ TURN OFF &amp; QUIT APP</button>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <!-- Session Summary Modal (shown when entering Chill Mode) -->
+  <div class="modal-backdrop hidden" id="summary-modal">
+    <div class="modal-card">
+      <div class="card-corner tl"></div><div class="card-corner br"></div>
+      <div class="pixel-font modal-kicker">SESSION COMPLETE</div>
+      <div class="grade-stamp pixel-font" id="sum-grade">A</div>
+      <div class="sum-grid mono">
+        <div class="sum-cell"><span>PRODUCTIVE</span><strong class="lime" id="sum-prod">00:00</strong></div>
+        <div class="sum-cell"><span>IDLE / AFK</span><strong class="danger" id="sum-idle">00:00</strong></div>
+        <div class="sum-cell"><span>XP EARNED</span><strong class="gold" id="sum-xp">+0</strong></div>
+        <div class="sum-cell"><span>COINS</span><strong class="accent" id="sum-coins">+0</strong></div>
+        <div class="sum-cell"><span>FOCUS SCORE</span><strong id="sum-focus">0%</strong></div>
+        <div class="sum-cell"><span>TOP APP</span><strong id="sum-app">—</strong></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary mono" id="sum-btn-resume">▶ RESUME WORK</button>
+        <button class="btn-primary mono" id="sum-btn-chill">☕ STAY CHILLING</button>
+        <button class="btn-danger mono" id="sum-btn-quit">⏻ QUIT APP</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Level Up Splash Overlay -->
+  <div class="levelup-overlay hidden" id="levelup-overlay">
+    <div class="levelup-box">
+      <div class="pixel-font lvlup-tag">LEVEL UP!</div>
+      <div class="pixel-font lvlup-num" id="lvlup-num">LVL 2</div>
+      <div class="mono lvlup-rank" id="lvlup-rank">ROOKIE PIXEL</div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
