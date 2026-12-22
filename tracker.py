@@ -857,6 +857,10 @@ class Win32Tracker:
                 incognito_found = True
                 return True
 
+            # Skip installer/setup temp stubs (e.g. GrindOS-Setup-v1.6.4.tmp)
+            if not is_self and (low_proc.endswith(".tmp") or "grindos-setup-" in low_proc):
+                return True
+
             # Skip Windows shell chrome / settings overlay processes
             if not is_self and low_proc in IGNORED_PROCESSES and cls != "ApplicationFrameWindow":
                 return True
@@ -956,9 +960,11 @@ class Win32Tracker:
         non_self = [w for w in windows if (track_self or not w.is_self)]
 
         # Check if a BLACKLISTED app is currently ON TOP of the tracked screen!
-        # If so, STOP the productivity timer completely instead of falling through.
+        # If so, STOP productive timer/XP/Pomodoro while returning its identity so it's tracked as UNPRODUCTIVE!
         blacklist_paused = False
         blacklisted_app_name = ""
+        blacklisted_proc_name = ""
+        blacklisted_key = ""
         if bl_set and non_self:
             if monitor_mode == "primary_only":
                 raw_primary = [w for w in non_self if w.monitor_device == target_mon.device]
@@ -966,12 +972,16 @@ class Win32Tracker:
                     top_primary = next((w for w in raw_primary if w.is_foreground), raw_primary[0])
                     if self._is_blacklisted(top_primary, bl_set):
                         blacklist_paused = True
-                        blacklisted_app_name = top_primary.app_name
+                        blacklisted_app_name = top_primary.display_name
+                        blacklisted_proc_name = top_primary.process_name
+                        blacklisted_key = top_primary.display_key
             else:
                 top_fg = next((w for w in non_self if w.is_foreground), non_self[0])
                 if self._is_blacklisted(top_fg, bl_set):
                     blacklist_paused = True
-                    blacklisted_app_name = top_fg.app_name
+                    blacklisted_app_name = top_fg.display_name
+                    blacklisted_proc_name = top_fg.process_name
+                    blacklisted_key = top_fg.display_key
 
         candidates = [w for w in non_self if not self._is_blacklisted(w, bl_set)]
 
@@ -1038,6 +1048,8 @@ class Win32Tracker:
             "incognito_active": incognito_active,
             "blacklist_paused": blacklist_paused,
             "blacklisted_app_name": blacklisted_app_name,
+            "blacklisted_proc_name": blacklisted_proc_name,
+            "blacklisted_key": blacklisted_key,
             "radar_windows": radar_windows,
             "monitor_mode": monitor_mode,
         }

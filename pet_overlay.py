@@ -223,7 +223,9 @@ class PetOverlay:
             "combo_mult": 1.0,
             "roam_pct": 20,
             "pet_sound_enabled": True,
+            "pet_ambient_sound": True,
             "pet_volume": 75,
+            "pomo_phase": "work",
         }
         self._visible = False
         self._ambient_cooldown = random.randint(170, 320)  # ~21-40s
@@ -279,6 +281,24 @@ class PetOverlay:
                 self.sfx.enabled = bool(payload["pet_sound_enabled"])
             if "pet_volume" in payload:
                 self.sfx.volume = int(payload["pet_volume"])
+
+    def celebrate(self):
+        """Happy celebration dance when a Pomodoro sprint completes!"""
+        species = self._state.get("species", "cat")
+        self.sfx.play_for(species, "rub" if species == "kuromi" else "pet")
+        if species == "kuromi":
+            self._spin_total = 24
+            self._action = "rub"
+            self._action_ticks = 24
+            self._pose = "spin"
+            self._pose_timer = 32
+        else:
+            self._action = "pet"
+            self._action_ticks = 28
+            self._pose = "sit"
+            self._pose_timer = 36
+        self._spawn_fx("sparkle", 8)
+        self._spawn_fx("heart", 5)
 
     def _spawn_fx(self, kind: str, count: int = 5):
         for _ in range(count):
@@ -858,17 +878,18 @@ class PetOverlay:
                         self.sfx.play_for(species, "snore")
                         self._snore_cooldown = random.randint(85, 130)
             else:
-                self._ambient_cooldown -= 1
-                if self._ambient_cooldown <= 0:
-                    self.sfx.play_for(species, "ambient")
-                    self._ambient_cooldown = random.randint(180, 340)
+                if self._state.get("pet_ambient_sound", True):
+                    self._ambient_cooldown -= 1
+                    if self._ambient_cooldown <= 0:
+                        self.sfx.play_for(species, "ambient")
+                        self._ambient_cooldown = random.randint(180, 340)
 
         if is_idle and self._action == "none":
             self._pose = "nap"
         elif not self._dragging and self._action == "none":
             self._pose_timer -= 1
             if self._pose_timer <= 0:
-                if chill:
+                if chill or self._state.get("pomo_phase") == "break":
                     self._pose = random.choice(["loaf", "sit", "nap"])
                     self._pose_timer = random.randint(40, 80)
                 else:

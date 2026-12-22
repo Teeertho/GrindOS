@@ -21,7 +21,7 @@
           <span class="status-led" id="status-led"></span>
           <span class="pixel brand-name">GRIND<span class="c-accent">OS</span></span>
         </div>
-        <span class="rom-tag mono">v1.7.0</span>
+        <span class="rom-tag mono">v2.0.0</span>
       </div>
 
       <div class="hud-stats">
@@ -55,6 +55,7 @@
       </div>
 
       <div class="hud-actions">
+        <button class="arc-btn btn-mini hidden" id="btn-update-pill" style="background:var(--gold);color:#242038" title="New version available on GitHub!">★ UPDATE</button>
         <button class="arc-btn btn-widget" id="btn-pet-toggle" title="Toggle roaming desktop Pet (Click=pet, DblClick=snack, Scroll=belly rub!)">
           <span class="pixel sm">PET</span>
         </button>
@@ -97,8 +98,31 @@
 
     <!-- Main Full-Width Viewport (optimized for 1920x1080!) -->
     <main class="viewport">
-      <!-- ==================== TAB 1: STATUS (ALL PANELS DRAGGABLE, 2D RESIZABLE & TOGGLEABLE!) ==================== -->
+      <!-- ==================== TAB 1: STATUS (COMMAND CENTER — KEY CONTROLS UP FRONT!) ==================== -->
       <section class="tab-panel active" id="tab-hud">
+        <div class="quick-cmd-bar box mb-md" id="quick-cmd-bar">
+          <div class="qcmd-group">
+            <span class="qcmd-lbl pixel">SPRINT</span>
+            <button class="arc-btn btn-mini q-pomo" data-qp="25">25m</button>
+            <button class="arc-btn btn-mini q-pomo" data-qp="50">50m</button>
+            <button class="arc-btn btn-mini q-pomo" data-qp="60">1h</button>
+            <button class="arc-btn btn-mini q-pomo" data-qp="120">2h</button>
+          </div>
+          <div class="qcmd-sep"></div>
+          <div class="qcmd-group">
+            <span class="qcmd-lbl pixel">AFK</span>
+            <button class="arc-btn btn-mini q-idle" data-qi="10">10s</button>
+            <button class="arc-btn btn-mini q-idle" data-qi="30">30s</button>
+            <button class="arc-btn btn-mini q-idle" data-qi="60">1m</button>
+            <button class="arc-btn btn-mini q-idle" data-qi="300">5m</button>
+          </div>
+          <div class="qcmd-sep"></div>
+          <div class="qcmd-group">
+            <button class="arc-btn btn-mini" id="q-btn-ct" title="Widget Click-Through (clicks pass to Premiere/apps behind!)">CT: OFF</button>
+            <button class="arc-btn btn-mini" id="q-btn-amb" title="Mute/Unmute random pet ambient chatter">AMBIENT</button>
+            <span class="mono c-muted" style="font-size:10px;padding-left:4px" title="Global Pause/Resume Hotkey">CTRL+SHIFT+P</span>
+          </div>
+        </div>
         <div class="hud-board" id="hud-board">
           <article class="box quote-box hud-widget" id="panel-quotes" data-wid="quotes" data-wide="1" draggable="true">
             <div class="quote-accent-bar"></div>
@@ -170,8 +194,16 @@
                 </svg>
               </div>
               <div class="clock-info">
-                <div class="clock-sub">PRODUCTIVE TIME TODAY</div>
-                <div class="hero-timer mono" id="hero-productive-clock">00:00:00</div>
+                <div class="clock-sub-row">
+                  <div>
+                    <div class="clock-sub">PRODUCTIVE TODAY</div>
+                    <div class="hero-timer mono" id="hero-productive-clock">00:00:00</div>
+                  </div>
+                  <div class="waste-mini-box">
+                    <div class="clock-sub c-danger">WASTED / AFK</div>
+                    <div class="waste-timer mono c-danger" id="hero-wasted-clock">00:00:00</div>
+                  </div>
+                </div>
                 <div class="mono c-muted" id="hero-active-total" style="font-size:11px;margin-top:2px">ACTIVE: 00:00:00</div>
                 <div class="pet-dialogue" id="pet-dialogue">Tracking Monitor 1. Ready to roll!</div>
                 <div class="pomo-strip" id="pomo-strip">
@@ -397,23 +429,36 @@
           </div>
           <div class="box-pad"><div class="bar-chart-7d" id="chart-7d"></div></div>
         </article>
+        <article class="box mb-md">
+          <div class="box-title-bar">
+            <span class="pixel xs">7-DAY POMODORO SPRINTS</span>
+            <span class="cfg-live-val mono" id="pomo-week-summary">0 sprints</span>
+          </div>
+          <div class="box-pad"><div class="bar-chart-7d pomo-chart" id="chart-pomo-7d"></div></div>
+        </article>
         <div class="history-bottom-grid">
           <article class="box"><div class="box-title-bar"><span class="pixel xs">LIFETIME</span></div><div class="box-pad"><div class="lifetime-stats" id="lifetime-stats"></div></div></article>
           <article class="box"><div class="box-title-bar"><span class="pixel xs">RECENT RUNS</span></div><div class="box-pad"><div class="sessions-list" id="sessions-list"></div></div></article>
         </div>
       </section>
 
-      <!-- ==================== TAB 6: OPTIONS ==================== -->
+      <!-- ==================== TAB 6: OPTIONS (CLEAN CATEGORIZED SUB-TABS!) ==================== -->
       <section class="tab-panel" id="tab-config">
         <div class="section-header">
           <div>
             <h2 class="pixel section-title">OPTIONS</h2>
-            <p class="section-sub">Inactivity timer, Monitor 1 lock, resizable HUD widget, fidget cat, Spotify &amp; quotes.</p>
+            <p class="section-sub">Cleanly grouped — sprint &amp; AFK quick toggles are also on STATUS!</p>
+          </div>
+          <div class="opt-subtabs" id="opt-subtabs">
+            <button class="arc-btn btn-mini active" data-ocat="tracking">TRACKING</button>
+            <button class="arc-btn btn-mini" data-ocat="overlay">OVERLAY &amp; PET</button>
+            <button class="arc-btn btn-mini" data-ocat="look">APPEARANCE</button>
+            <button class="arc-btn btn-mini" data-ocat="system">SYSTEM &amp; LOGS</button>
           </div>
         </div>
 
-        <div class="config-grid">
-          <article class="box cfg-highlight" id="idle-config-card">
+        <div class="config-grid" id="config-grid">
+          <article class="box cfg-highlight" id="idle-config-card" data-opt-cat="tracking">
             <div class="box-title-bar">
               <span class="pixel xs">IDLE / AFK TIMER</span>
               <span class="cfg-live-val" id="cfg-idle-readout">10 sec</span>
@@ -441,7 +486,7 @@
             </div>
           </article>
 
-          <article class="box">
+          <article class="box" data-opt-cat="overlay">
             <div class="box-title-bar">
               <span class="pixel xs">OVERLAY WIDGET &amp; POPUPS</span>
               <button class="arc-btn btn-mini" id="btn-test-popup">TEST POPUP</button>
@@ -454,6 +499,10 @@
               <label class="toggle-row">
                 <div><div class="toggle-title">Pet Sounds (Mute / Unmute)</div><div class="toggle-desc">Toggle pet voice clips independently from 8-bit UI chimes.</div></div>
                 <input type="checkbox" id="cfg-pet-sound" class="retro-switch" />
+              </label>
+              <label class="toggle-row">
+                <div><div class="toggle-title">Random Pet Ambient Chatter</div><div class="toggle-desc">Mute random sounds while keeping click/scroll noises ON.</div></div>
+                <input type="checkbox" id="cfg-pet-ambient" class="retro-switch" />
               </label>
               <div class="field-group">
                 <label class="field-label">PET SOUND VOLUME: <strong id="cfg-pet-vol-readout">75%</strong></label>
@@ -501,7 +550,19 @@
                 <input type="checkbox" id="cfg-widget-spotify" class="retro-switch" />
               </label>
               <label class="toggle-row">
-                <div><div class="toggle-title">Top-of-Screen Trophy Popups</div><div class="toggle-desc">Slide-in banner over any app on Achievement / Level Up.</div></div>
+                <div><div class="toggle-title">Widget Click-Through Mode</div><div class="toggle-desc">Clicks pass right through the HUD (great for Premiere Pro timelines!).</div></div>
+                <input type="checkbox" id="cfg-widget-ct" class="retro-switch" />
+              </label>
+              <div class="field-group">
+                <label class="field-label">POPUP BANNER CORNER</label>
+                <select id="cfg-popup-pos" class="retro-select">
+                  <option value="top_center">Top Center</option>
+                  <option value="top_right">Top Right</option>
+                  <option value="bottom_right">Bottom Right</option>
+                </select>
+              </div>
+              <label class="toggle-row">
+                <div><div class="toggle-title">Top-of-Screen Trophy Popups</div><div class="toggle-desc">Full &amp; compact popups over any app for achievements, combos &amp; Pomodoros.</div></div>
                 <input type="checkbox" id="cfg-desktop-popups" class="retro-switch" />
               </label>
               <label class="toggle-row">
@@ -511,7 +572,7 @@
             </div>
           </article>
 
-          <article class="box">
+          <article class="box" data-opt-cat="tracking">
             <div class="box-title-bar">
               <span class="pixel xs">QUOTES &amp; MULTI-MONITOR</span>
               <button class="arc-btn btn-mini" id="btn-fetch-quotes-cfg">FETCH QUOTES</button>
@@ -548,7 +609,7 @@
                   <input type="text" id="cfg-blacklist-input" class="retro-input" style="flex:1" placeholder="e.g. chrome.exe, discord.exe, brave" />
                   <button class="arc-btn btn-mini" id="btn-blacklist-add">ADD</button>
                 </div>
-                <div class="c-muted" style="font-size:11px">Blacklisted apps are ignored completely so GrindOS tracks the window behind them (e.g. a PDF reader behind your browser).</div>
+                <div class="c-muted" style="font-size:11px">Blacklisted apps stop your productive clock &amp; XP, and track in the background as UNPRODUCTIVE so your wasted time stays accurate!</div>
                 <div class="blacklist-quick" id="blacklist-quick">
                   <button class="arc-btn btn-mini bl-quick" data-bl="chrome.exe">Chrome</button>
                   <button class="arc-btn btn-mini bl-quick" data-bl="msedge.exe">Edge</button>
@@ -562,7 +623,7 @@
             </div>
           </article>
 
-          <article class="box">
+          <article class="box" data-opt-cat="system">
             <div class="box-title-bar"><span class="pixel xs">GOALS, AUDIO &amp; POWER</span></div>
             <div class="box-pad cfg-stack">
               <div class="field-group">
@@ -598,7 +659,7 @@
             </div>
           </article>
 
-          <article class="box" style="grid-column: 1 / -1;">
+          <article class="box" style="grid-column: 1 / -1;" data-opt-cat="look">
             <div class="box-title-bar">
               <span class="pixel xs">CUSTOM UI COLOR PICKER</span>
               <div class="bar-right">
@@ -620,7 +681,7 @@
             </div>
           </article>
 
-          <article class="box" style="grid-column: 1 / -1;">
+          <article class="box" style="grid-column: 1 / -1;" data-opt-cat="tracking">
             <div class="box-title-bar">
               <span class="pixel xs">POMODORO XP TEMPLATE</span>
               <span class="cfg-live-val mono" id="cfg-pomo-preview">50m → +288 XP</span>
@@ -641,11 +702,15 @@
                 <label class="field-label">BREAK DURATION (5–30 MIN): <strong id="cfg-pomo-brk-readout">10 min</strong></label>
                 <input type="range" id="cfg-pomo-brk-slider" min="5" max="30" step="1" value="10" class="retro-slider" />
               </div>
+              <label class="toggle-row">
+                <div><div class="toggle-title">Chill Sprint Rule (Count Neutral Apps)</div><div class="toggle-desc">Keep Pomodoro ticking on File Explorer, PDFs &amp; neutral research tools.</div></div>
+                <input type="checkbox" id="cfg-pomo-neutral" class="retro-switch" />
+              </label>
               <div class="c-muted" style="font-size:12px">Longer sprints scale XP exponentially (2×2h earns far more XP than 5×25m!). Going AFK for &gt;5 min during an active sprint triggers a penalty &amp; resets the sprint.</div>
             </div>
           </article>
 
-          <article class="box" style="grid-column: 1 / -1;">
+          <article class="box" style="grid-column: 1 / -1;" data-opt-cat="system">
             <div class="box-title-bar">
               <span class="pixel xs">DEBUG LOG COLLECTOR (48H AUTO-CLEAN)</span>
               <span class="cfg-live-val mono" id="logs-count-badge">0 LOGS</span>
@@ -661,7 +726,7 @@
             </div>
           </article>
 
-          <article class="box dev-card" style="grid-column: 1 / -1;">
+          <article class="box dev-card" style="grid-column: 1 / -1;" data-opt-cat="system">
             <div class="box-title-bar">
               <span class="pixel xs">DEVELOPER MODE</span>
               <span class="cfg-live-val" id="dev-status-badge">LOCKED</span>
@@ -709,6 +774,40 @@
           <button class="arc-btn btn-mini" id="sum-btn-chill">CHILL</button>
           <button class="arc-btn btn-quit" id="sum-btn-quit">QUIT</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="onboarding-modal">
+    <div class="box modal-card">
+      <div class="box-title-bar"><span class="pixel xs">QUICK SETUP (15 SECONDS)</span></div>
+      <div class="modal-body cfg-stack">
+        <p style="font-size:13px">Welcome to <strong>GrindOS v2.0</strong>! Pick your defaults and start earning XP right away:</p>
+        <div class="field-group">
+          <label class="field-label">DEFAULT POMODORO SPRINT</label>
+          <div class="preset-row" id="ob-pomo-pills">
+            <button class="arc-btn btn-mini ob-pomo" data-val="25">25m</button>
+            <button class="arc-btn btn-mini ob-pomo active" data-val="50">50m</button>
+            <button class="arc-btn btn-mini ob-pomo" data-val="60">1h</button>
+            <button class="arc-btn btn-mini ob-pomo" data-val="120">2h</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label">AFK TIMEOUT</label>
+          <div class="preset-row" id="ob-idle-pills">
+            <button class="arc-btn btn-mini ob-idle active" data-val="10">10s</button>
+            <button class="arc-btn btn-mini ob-idle" data-val="30">30s</button>
+            <button class="arc-btn btn-mini ob-idle" data-val="60">1m</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label">MONITOR MODE</label>
+          <select id="ob-mon-mode" class="retro-select">
+            <option value="primary_only">Main Monitor Only (MON 1 LOCK)</option>
+            <option value="active_foreground">Track Active Window Across Any Monitor</option>
+          </select>
+        </div>
+        <button class="arc-btn btn-primary" id="btn-ob-finish" style="width:100%">START GRINDING!</button>
       </div>
     </div>
   </div>

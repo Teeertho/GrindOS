@@ -1,5 +1,5 @@
 #define MyAppName "GrindOS"
-#define MyAppVersion "1.7.0"
+#define MyAppVersion "2.0.0"
 #define MyAppPublisher "Teeertho"
 #define MyAppURL "https://github.com/Teeertho/GrindOS"
 #define MyAppExeName "GrindOS.exe"

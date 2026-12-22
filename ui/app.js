@@ -319,6 +319,29 @@ function renderAll(d) {
   document.getElementById("btn-widget-toggle").classList.toggle("on", Boolean(settings.widget_enabled));
   document.getElementById("btn-pet-toggle").classList.toggle("on", Boolean(settings.pet_enabled !== false));
 
+  // Auto-update pill from GitHub releases/latest
+  const upd = live && live.update_info;
+  const updBtn = document.getElementById("btn-update-pill");
+  if (updBtn) {
+    if (upd && upd.available && upd.version) {
+      updBtn.classList.remove("hidden");
+      updBtn.textContent = `★ v${upd.version}`;
+      updBtn.dataset.url = upd.url || "https://github.com/Teeertho/GrindOS/releases/latest";
+    } else {
+      updBtn.classList.add("hidden");
+    }
+  }
+  // Quick Command Bar active states
+  document.querySelectorAll(".q-pomo").forEach((b) => b.classList.toggle("active", Number(b.dataset.qp) === Number(settings.pomo_work_min || 50)));
+  document.querySelectorAll(".q-idle").forEach((b) => b.classList.toggle("active", Number(b.dataset.qi) === Number(settings.idle_threshold_sec || 10)));
+  const qCt = document.getElementById("q-btn-ct");
+  if (qCt) { const on = Boolean(settings.widget_click_through); qCt.textContent = on ? "CT: ON" : "CT: OFF"; qCt.classList.toggle("active", on); }
+  const qAmb = document.getElementById("q-btn-amb");
+  if (qAmb) { const on = settings.pet_ambient_sound !== false; qAmb.textContent = on ? "AMBIENT ON" : "AMBIENT OFF"; qAmb.classList.toggle("active", on); }
+  // First-run onboarding modal
+  const obModal = document.getElementById("onboarding-modal");
+  if (obModal && settings.onboarding_done === false) obModal.classList.remove("hidden");
+
   const workMode = live ? Boolean(live.work_mode) : true;
   const isPrivate = Boolean(live && live.incognito_paused);
   const isBlocked = Boolean(live && live.blacklist_paused);
@@ -371,6 +394,8 @@ function renderHudTab(d) {
   compCard.setAttribute("data-state", mood);
 
   document.getElementById("hero-productive-clock").textContent = fmtClock(today.productive_sec);
+  const wasteEl = document.getElementById("hero-wasted-clock");
+  if (wasteEl) wasteEl.textContent = fmtClock(today.unproductive_total_sec || ((today.unproductive_sec || 0) + (today.idle_sec || 0)));
   const activeTotEl = document.getElementById("hero-active-total");
   if (activeTotEl) {
     const actTot = (today.productive_sec || 0) + (today.neutral_sec || 0) + (today.unproductive_sec || 0);
@@ -487,7 +512,7 @@ function renderRadar(live) {
       const wt = Math.max(0, Math.round((Math.max(wn.top, m.top) - m.top) * scale));
       const wr = Math.min(w, Math.round((Math.min(wn.right, m.right) - m.left) * scale));
       const wb = Math.min(h, Math.round((Math.min(wn.bottom, m.bottom) - m.top) * scale));
-      return `<div class="radar-win ${wn.is_tracked ? "tracked" : wn.is_ignored ? "ignored" : ""}" style="left:${wl}px;top:${wt}px;width:${Math.max(12, wr - wl)}px;height:${Math.max(12, wb - wt)}px" title="${esc(wn.display_name)}"><span class="radar-win-lbl mono">${esc(wn.app_name)}</span></div>`;
+      return `<div class="radar-win ${wn.is_tracked ? "tracked" : wn.is_ignored ? "ignored" : ""}" data-radar-proc="${esc(wn.process_name || "")}" style="left:${wl}px;top:${wt}px;width:${Math.max(12, wr - wl)}px;height:${Math.max(12, wb - wt)}px" title="${esc(wn.display_name)} — Click to toggle Blacklist!"><span class="radar-win-lbl mono">${esc(wn.app_name)}${wn.is_blacklisted ? " [BLK]" : ""}</span></div>`;
     }).join("");
     return `<div class="radar-monitor ${isTarget ? "primary" : "secondary"}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><span class="radar-mon-label mono">${m.label} ${isTarget ? "LOCK" : "IGN"}</span>${winsHtml}</div>`;
   }).join("");
@@ -655,6 +680,18 @@ function renderHistoryTab(d) {
     const p = (v) => `${(v / maxTot) * 100}%`;
     return `<div class="chart-col"><div class="chart-val mono">${fmtShort(tot)}</div><div class="chart-stack"><div class="stack-seg idle" style="height:${p(day.idle_sec)}"></div><div class="stack-seg unprod" style="height:${p(day.unproductive_sec)}"></div><div class="stack-seg neut" style="height:${p(day.neutral_sec)}"></div><div class="stack-seg prod" style="height:${p(day.productive_sec)}"></div></div><div class="chart-day">${day.label}</div></div>`;
   }).join("");
+  const phist = d.pomodoro_history || [];
+  const pChart = document.getElementById("chart-pomo-7d");
+  if (pChart) {
+    const maxP = Math.max(1, ...phist.map((x) => x.completed || 0));
+    const totP = phist.reduce((acc, x) => acc + (x.completed || 0), 0);
+    const sumEl = document.getElementById("pomo-week-summary");
+    if (sumEl) sumEl.textContent = `${totP} sprint${totP === 1 ? "" : "s"}`;
+    pChart.innerHTML = phist.map((day) => {
+      const h = `${((day.completed || 0) / maxP) * 100}%`;
+      return `<div class="chart-col" title="${day.completed} completed (${day.minutes}m, +${Math.round(day.xp)} XP)"><div class="chart-val mono">${day.completed || 0}</div><div class="chart-stack"><div class="stack-seg prod" style="height:${h}"></div></div><div class="chart-day">${day.label}</div></div>`;
+    }).join("");
+  }
   const p = d.profile;
   document.getElementById("lifetime-stats").innerHTML = `
     <div class="life-box"><div class="life-lbl">TOTAL FOCUS</div><div class="life-val">${fmtShort(p.total_productive_sec)}</div></div>
@@ -679,6 +716,14 @@ function syncConfigForm(d) {
   document.getElementById("cfg-pet-enabled").checked = Boolean(s.pet_enabled !== false);
   const petSndEl = document.getElementById("cfg-pet-sound");
   if (petSndEl) petSndEl.checked = Boolean(s.pet_sound_enabled !== false);
+  const petAmbEl = document.getElementById("cfg-pet-ambient");
+  if (petAmbEl) petAmbEl.checked = Boolean(s.pet_ambient_sound !== false);
+  const ctEl = document.getElementById("cfg-widget-ct");
+  if (ctEl) ctEl.checked = Boolean(s.widget_click_through);
+  const popPosEl = document.getElementById("cfg-popup-pos");
+  if (popPosEl) popPosEl.value = s.popup_position || "top_center";
+  const pnEl = document.getElementById("cfg-pomo-neutral");
+  if (pnEl) pnEl.checked = Boolean(s.pomo_count_neutral);
   const petVol = Number(s.pet_volume ?? 75);
   const petVolReadout = document.getElementById("cfg-pet-vol-readout");
   if (petVolReadout) petVolReadout.textContent = `${petVol}%`;
@@ -1005,6 +1050,90 @@ function bindEvents() {
   document.getElementById("cfg-retro-idle").addEventListener("change", (e) => saveSetting({ retroactive_idle: e.target.checked }));
   document.getElementById("cfg-pet-enabled").addEventListener("change", (e) => callApi("toggle_pet", e.target.checked).then(poll));
   document.getElementById("cfg-pet-sound").addEventListener("change", (e) => saveSetting({ pet_sound_enabled: e.target.checked }, e.target.checked ? "Pet sounds ON" : "Pet sounds MUTED"));
+  const petAmbIn = document.getElementById("cfg-pet-ambient");
+  if (petAmbIn) petAmbIn.addEventListener("change", (e) => saveSetting({ pet_ambient_sound: e.target.checked }, e.target.checked ? "Ambient chatter ON" : "Ambient chatter OFF"));
+  const ctIn = document.getElementById("cfg-widget-ct");
+  if (ctIn) ctIn.addEventListener("change", (e) => saveSetting({ widget_click_through: e.target.checked }, e.target.checked ? "Widget click-through ON" : "Widget click-through OFF"));
+  const popPosIn = document.getElementById("cfg-popup-pos");
+  if (popPosIn) popPosIn.addEventListener("change", (e) => saveSetting({ popup_position: e.target.value }, "Popup corner updated"));
+  const pnIn = document.getElementById("cfg-pomo-neutral");
+  if (pnIn) pnIn.addEventListener("change", (e) => saveSetting({ pomo_count_neutral: e.target.checked }, e.target.checked ? "Chill sprint rule ON" : "Strict sprint rule ON"));
+
+  // Update pill + Quick Command Bar + Categorized Options Sub-tabs + Radar Click-to-Blacklist + Onboarding
+  const updBtn = document.getElementById("btn-update-pill");
+  if (updBtn) updBtn.addEventListener("click", () => { if (updBtn.dataset.url) callApi("open_url", updBtn.dataset.url); });
+
+  const qCmd = document.getElementById("quick-cmd-bar");
+  if (qCmd) {
+    qCmd.addEventListener("click", async (e) => {
+      const pm = e.target.closest(".q-pomo");
+      if (pm) { SFX.click(); await saveSetting({ pomo_work_min: Number(pm.dataset.qp) }, `Sprint: ${pm.dataset.qp}m`); poll(); return; }
+      const idl = e.target.closest(".q-idle");
+      if (idl) { SFX.click(); await saveSetting({ idle_threshold_sec: Number(idl.dataset.qi) }, `AFK limit: ${idl.dataset.qi}s`); poll(); return; }
+    });
+  }
+  const qBtnCt = document.getElementById("q-btn-ct");
+  if (qBtnCt) qBtnCt.addEventListener("click", async () => {
+    const cur = Boolean(state.data && state.data.settings && state.data.settings.widget_click_through);
+    await saveSetting({ widget_click_through: !cur }, !cur ? "Widget click-through ON" : "Widget click-through OFF");
+    poll();
+  });
+  const qBtnAmb = document.getElementById("q-btn-amb");
+  if (qBtnAmb) qBtnAmb.addEventListener("click", async () => {
+    const cur = state.data && state.data.settings ? state.data.settings.pet_ambient_sound !== false : true;
+    await saveSetting({ pet_ambient_sound: !cur }, !cur ? "Ambient chatter ON" : "Ambient chatter OFF");
+    poll();
+  });
+
+  // One-click Blacklist directly from Monitor Radar!
+  const radarWrap = document.getElementById("radar-wrap");
+  if (radarWrap) {
+    radarWrap.addEventListener("click", async (e) => {
+      const win = e.target.closest("[data-radar-proc]");
+      if (!win || !win.dataset.radarProc) return;
+      SFX.click();
+      const res = await callApi("toggle_blacklist_app", win.dataset.radarProc);
+      if (res && res.ok) {
+        showToast({ kicker: "BLACKLIST", title: `${res.action === "added" ? "Blocked" : "Unblocked"} ${res.target}`, kind: res.action === "added" ? "idle" : "combo" });
+        poll();
+      }
+    });
+  }
+
+  // Categorized Options Sub-tabs
+  const applyOptCat = (cat) => {
+    document.querySelectorAll("#opt-subtabs [data-ocat]").forEach((b) => b.classList.toggle("active", b.dataset.ocat === cat));
+    document.querySelectorAll("#config-grid [data-opt-cat]").forEach((card) => {
+      card.classList.toggle("hidden", card.dataset.optCat !== cat);
+    });
+  };
+  const optTabs = document.getElementById("opt-subtabs");
+  if (optTabs) {
+    optTabs.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-ocat]");
+      if (b) { SFX.click(); applyOptCat(b.dataset.ocat); }
+    });
+    applyOptCat("tracking");
+  }
+
+  // First-run 15-second onboarding modal
+  let obPomo = 50, obIdle = 10;
+  document.querySelectorAll(".ob-pomo").forEach((b) => b.addEventListener("click", () => {
+    obPomo = Number(b.dataset.val);
+    document.querySelectorAll(".ob-pomo").forEach((x) => x.classList.toggle("active", x === b));
+  }));
+  document.querySelectorAll(".ob-idle").forEach((b) => b.addEventListener("click", () => {
+    obIdle = Number(b.dataset.val);
+    document.querySelectorAll(".ob-idle").forEach((x) => x.classList.toggle("active", x === b));
+  }));
+  const obFinish = document.getElementById("btn-ob-finish");
+  if (obFinish) obFinish.addEventListener("click", async () => {
+    SFX.achievement();
+    const monMode = document.getElementById("ob-mon-mode").value;
+    await saveSetting({ pomo_work_min: obPomo, idle_threshold_sec: obIdle, monitor_mode: monMode, onboarding_done: true }, "Setup complete!");
+    document.getElementById("onboarding-modal").classList.add("hidden");
+    poll();
+  });
   document.getElementById("cfg-pet-vol-slider").addEventListener("input", (e) => {
     document.getElementById("cfg-pet-vol-readout").textContent = `${e.target.value}%`;
   });

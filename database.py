@@ -78,7 +78,16 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "retroactive_idle": True,          # Reclassify the N idle seconds as unproductive when idle triggers
     "sound_enabled": True,             # Retro Web Audio SFX
     "pet_sound_enabled": True,         # Independent mute toggle for roaming pet audio
+    "pet_ambient_sound": True,         # Toggle random idle chatter separately from click sounds
     "pet_volume": 75,                  # Pet audio volume (0..100%)
+    "popup_position": "top_center",    # 'top_center' | 'top_right' | 'bottom_right'
+    "widget_click_through": False,     # Let mouse clicks pass through Mini HUD widget
+    "pomo_count_neutral": False,       # Optional: count neutral apps toward Pomodoro countdown
+    "onboarding_done": False,          # First-run 15-second setup wizard
+    "pomo_saved_phase": "work",
+    "pomo_saved_remaining": None,
+    "pomo_saved_total": None,
+    "pomo_saved_running": True,
     "scanlines_enabled": False,        # Optional subtle CRT scanline lines (off by default for crisp pixels)
     "active_theme": "pastel_pop",      # Active solid retro palette ID
     "texture_pack": "polka",           # 'none' | 'polka' | 'checker' | 'stripes' | 'grid' | 'scanline'
@@ -708,6 +717,8 @@ class GrindDatabase:
                     else:
                         parts = []
                     v = list(dict.fromkeys([x for x in parts if x]))
+                elif k == "popup_position":
+                    v = v if v in ("top_center", "top_right", "bottom_right") else "top_center"
                 elif k == "monitor_mode":
                     v = "primary_only" if v not in ("primary_only", "active_foreground") else v
                 elif k == "quote_interval_sec":
@@ -1087,6 +1098,27 @@ class GrindDatabase:
             )
             self.conn.commit()
             return {"xp_penalty": xp_pen, "gold_penalty": gold_pen, "afk_sec": int(afk_sec)}
+
+    def get_pomodoro_history(self, days: int = 7) -> List[Dict[str, Any]]:
+        today_d = dt.date.today()
+        out: List[Dict[str, Any]] = []
+        with self._lock:
+            for i in range(days - 1, -1, -1):
+                d = (today_d - dt.timedelta(days=i)).isoformat()
+                rows = self.conn.execute(
+                    "SELECT status, work_min, xp_awarded FROM pomodoros WHERE date=?", (d,)
+                ).fetchall()
+                done = sum(1 for r in rows if r["status"] == "completed")
+                mins = sum(int(r["work_min"]) for r in rows if r["status"] == "completed")
+                xp = sum(float(r["xp_awarded"]) for r in rows)
+                out.append({
+                    "date": d,
+                    "label": (today_d - dt.timedelta(days=i)).strftime("%a").upper(),
+                    "completed": done,
+                    "minutes": mins,
+                    "xp": round(xp, 1),
+                })
+        return out
 
     def reclassify_retroactive_idle(
         self, app_key: str, category: str, seconds: float, monitor_label: str
@@ -1551,19 +1583,28 @@ class GrindDatabase:
         t = today_str()
         with self._lock:
             prof = self.conn.execute("SELECT xp, coins FROM profile WHERE id=1").fetchone()
-            day = self.conn.execute("SELECT productive_sec FROM daily_stats WHERE date=?", (t,)).fetchone()
+            day = self.conn.execute("SELECT productive_sec, unproductive_sec, idle_sec FROM daily_stats WHERE date=?", (t,)).fetchone()
             u_prod = self.conn.execute(
                 "SELECT COALESCE(SUM(seconds), 0) FROM usage_daily WHERE date=? AND app_key != '__idle__' AND category='productive'",
                 (t,),
             ).fetchone()
+            u_unprod = self.conn.execute(
+                "SELECT COALESCE(SUM(seconds), 0) FROM usage_daily WHERE date=? AND app_key != '__idle__' AND category='unproductive'",
+                (t,),
+            ).fetchone()
         lvl = level_progress(int(prof["xp"]) if prof else 0)
         prod_s = max(float(day["productive_sec"]) if day else 0.0, float(u_prod[0] or 0.0))
+        unprod_s = max(float(day["unproductive_sec"]) if day else 0.0, float(u_unprod[0] or 0.0))
+        idle_s = float(day["idle_sec"]) if day else 0.0
         return {
             "level": lvl["level"],
             "rank": lvl["rank"],
             "progress": lvl["progress"],
             "coins": int(prof["coins"]) if prof else 0,
             "productive_sec": prod_s,
+            "unproductive_sec": unprod_s,
+            "idle_sec": idle_s,
+            "wasted_sec": unprod_s + idle_s,
         }
 
     def check_achievements_now(self) -> List[Dict[str, Any]]:
@@ -1750,6 +1791,7 @@ class GrindDatabase:
                 "pet_shop": PET_SHOP_CATALOG,
                 "pet": self.get_pet_state(),
                 "pomodoro": self.get_pomodoro_stats_today(),
+                "pomodoro_history": self.get_pomodoro_history(7),
                 "rewards": rewards,
                 "redemptions": redemptions,
                 "history": history,
