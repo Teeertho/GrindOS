@@ -177,12 +177,26 @@ function applyPanelVisibility(settings) {
   document.getElementById("panel-toggles").classList.toggle("hidden", state.activeTab !== "hud");
 }
 
+function applyCustomColors(settings) {
+  const root = document.documentElement;
+  const keys = ["bg", "bg2", "panel", "header", "accent", "text", "good", "gold"];
+  if (settings.active_theme === "custom" && settings.custom_colors && Object.keys(settings.custom_colors).length) {
+    for (const k of keys) {
+      if (settings.custom_colors[k]) root.style.setProperty(`--${k}`, settings.custom_colors[k]);
+    }
+    if (settings.custom_colors.accent) root.style.setProperty("--border", settings.custom_colors.accent);
+  } else {
+    for (const k of [...keys, "border"]) root.style.removeProperty(`--${k}`);
+  }
+}
+
 function renderAll(d) {
   if (!d) return;
   state.data = d;
   const { settings, profile, live } = d;
 
-  document.documentElement.setAttribute("data-theme", settings.active_theme || "arcade_16");
+  document.documentElement.setAttribute("data-theme", settings.active_theme || "pastel_pop");
+  applyCustomColors(settings);
   state.soundEnabled = Boolean(settings.sound_enabled);
   document.getElementById("sound-icon").textContent = state.soundEnabled ? "SFX" : "MUTE";
   document.getElementById("scanlines").classList.toggle("off", !settings.scanlines_enabled);
@@ -194,6 +208,10 @@ function renderAll(d) {
       if (ev.type === "idle_triggered") {
         SFX.idle();
         if (settings.notifications_enabled) showToast({ kicker: "AFK ALERT", title: `Idle > ${ev.idle_limit}s — Paused`, desc: "Counting inactivity as unproductive.", kind: "idle" });
+      } else if (ev.type === "pet_interact") {
+        SFX.coin();
+        const label = ev.action === "snack" ? "Yum! Snack fed!" : ev.action === "rub" ? "Happy belly rub!" : "Purrr! Petted!";
+        if (settings.notifications_enabled) showToast({ kicker: "PET", title: label, kind: "combo", duration: 1800 });
       } else if (ev.type === "combo_up") {
         SFX.combo();
         FX.burst(window.innerWidth * 0.65, 50, 18);
@@ -227,6 +245,7 @@ function renderAll(d) {
   document.getElementById("hud-combo-mult").textContent = `${combo.multiplier.toFixed(combo.multiplier % 1 ? 2 : 1)}x`;
   document.getElementById("hud-combo-pill").classList.toggle("hot", combo.multiplier >= 1.5);
   document.getElementById("btn-widget-toggle").classList.toggle("on", Boolean(settings.widget_enabled));
+  document.getElementById("btn-pet-toggle").classList.toggle("on", Boolean(settings.pet_enabled !== false));
 
   const workMode = live ? Boolean(live.work_mode) : true;
   const modeBtn = document.getElementById("btn-mode-toggle");
@@ -316,19 +335,21 @@ function renderHudTab(d) {
   document.getElementById("kpi-xp").textContent = `+${Math.round(today.xp_earned)}`;
   document.getElementById("kpi-coins-sub").textContent = `+${Math.round(today.coins_earned)} Gold earned`;
 
-  // Spotify Now Playing
-  const sp = (live && live.spotify) || { running: false, playing: false, artist: "", title: "" };
+  // Spotify / SpotiFast Now Playing
+  const sp = (live && live.spotify) || { running: false, playing: false, source: "", artist: "", title: "" };
   const spBar = document.getElementById("panel-spotify");
   spBar.classList.toggle("playing", Boolean(sp.playing));
+  const spBadge = spBar.querySelector(".sp-badge");
+  if (spBadge) spBadge.textContent = `♪ ${(sp.source || "SPOTIFY").toUpperCase()}`;
   if (sp.playing) {
     document.getElementById("sp-title").textContent = sp.title || sp.display;
-    document.getElementById("sp-artist").textContent = sp.artist || "Spotify";
+    document.getElementById("sp-artist").textContent = sp.artist || sp.source || "Spotify";
   } else if (sp.running) {
-    document.getElementById("sp-title").textContent = "Spotify paused";
+    document.getElementById("sp-title").textContent = `${sp.source || "Spotify"} paused`;
     document.getElementById("sp-artist").textContent = "Hit play to vibe while locking in";
   } else {
-    document.getElementById("sp-title").textContent = "Spotify not running";
-    document.getElementById("sp-artist").textContent = "Open Spotify to show your live track here";
+    document.getElementById("sp-title").textContent = "Spotify / SpotiFast not running";
+    document.getElementById("sp-artist").textContent = "Open Spotify or SpotiFast to show your live track here";
   }
 
   document.getElementById("radar-mode-tag").textContent = settings.monitor_mode === "primary_only" ? "MON 1 LOCK" : "ALL MONS";
@@ -433,6 +454,28 @@ function renderQuestsTab(d) {
 
 function renderShopTab(d) {
   const coins = d.profile.coins || 0;
+  const pet = d.pet || { happiness: 80, owned_items: [], equipped_cloth: "", equipped_toy: "", species: "cat" };
+  const pName = pet.species === "shiro" ? "SHIRO THE DOG" : "MOCHI THE CAT";
+  document.getElementById("pet-shop-title").textContent = `${pName} // HAPPINESS: ${pet.happiness}% · ${pet.pets_count || 0} PETS · ${pet.snacks_count || 0} SNACKS`;
+
+  const owned = pet.owned_items || [];
+  document.getElementById("pet-shop-grid").innerHTML = (d.pet_shop || []).map((item) => {
+    const isOwned = owned.includes(item.id);
+    const isEq = pet.equipped_cloth === item.id || pet.equipped_toy === item.id;
+    return `<div class="pet-item-card ${isEq ? "equipped" : ""}">
+      <div class="pet-swatch" style="background:${item.preview}"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong style="font-size:14px">${esc(item.name)}</strong>
+        <span class="rarity-tag">${item.slot.toUpperCase()}</span>
+      </div>
+      <div class="c-muted" style="font-size:12px;flex:1">${esc(item.desc)}</div>
+      <div class="reward-foot">
+        <span class="reward-cost mono">${isOwned ? "OWNED" : `${item.cost} G`}</span>
+        <button class="arc-btn btn-primary btn-mini btn-pet-item" data-pid="${item.id}" ${(!isOwned && coins < item.cost) ? "disabled" : ""}>${isEq ? "UNEQUIP" : isOwned ? "EQUIP" : "BUY"}</button>
+      </div>
+    </div>`;
+  }).join("");
+
   document.getElementById("rewards-grid").innerHTML = (d.rewards || []).map((r) => `
     <div class="reward-card">
       <div class="reward-name">${esc(r.name)}</div>
@@ -482,6 +525,8 @@ function syncConfigForm(d) {
   document.getElementById("cfg-idle-readout").textContent = `${idleVal} sec`;
   document.querySelectorAll(".preset-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.sec) === idleVal));
   document.getElementById("cfg-widget").checked = Boolean(s.widget_enabled);
+  document.getElementById("cfg-pet-enabled").checked = Boolean(s.pet_enabled !== false);
+  document.getElementById("cfg-pet-species").value = s.pet_species || "auto";
 
   const monSel = document.getElementById("cfg-primary-monitor");
   const mons = (d.live && d.live.monitors) || [];
@@ -509,6 +554,11 @@ function syncConfigForm(d) {
   document.getElementById("cfg-scanlines").checked = Boolean(s.scanlines_enabled);
   document.getElementById("cfg-start-work").checked = Boolean(s.start_in_work_mode);
   document.getElementById("cfg-notifs").checked = Boolean(s.notifications_enabled);
+  const cc = s.custom_colors || {};
+  ["bg", "bg2", "panel", "header", "accent", "text", "good", "gold"].forEach((k) => {
+    const el = document.getElementById(`clr-${k}`);
+    if (el && cc[k]) el.value = cc[k];
+  });
 }
 
 async function saveSetting(patch, msg) {
@@ -579,6 +629,11 @@ function bindEvents() {
   document.getElementById("btn-fetch-quotes-cfg").addEventListener("click", doFetchQuotes);
 
   // Header controls
+  document.getElementById("btn-pet-toggle").addEventListener("click", async () => {
+    SFX.click();
+    const res = await callApi("toggle_pet", null);
+    if (res && res.ok) { showToast({ kicker: "PET", title: res.pet_enabled ? "Desktop pet active!" : "Desktop pet hidden" }); poll(); }
+  });
   document.getElementById("btn-widget-toggle").addEventListener("click", async () => {
     SFX.click();
     const res = await callApi("toggle_widget", null);
@@ -656,6 +711,24 @@ function bindEvents() {
     if (res && res.ok) { SFX.click(); e.target.reset(); document.getElementById("rw-cost").value = 50; poll(); }
   });
 
+  document.getElementById("pet-shop-grid").addEventListener("click", async (e) => {
+    const btn = e.target.closest(".btn-pet-item"); if (!btn || btn.disabled) return;
+    const res = await callApi("buy_or_equip_pet_item", btn.dataset.pid);
+    if (res && res.ok) {
+      SFX.coin();
+      const verb = res.action === "bought" ? "Bought & equipped" : res.action === "equipped" ? "Equipped" : "Unequipped";
+      showToast({ kicker: "PET SHOP", title: `${verb} ${res.item.name}!`, kind: "combo" });
+      poll();
+    } else if (res) { SFX.idle(); showToast({ kicker: "GOLD", title: res.error, kind: "idle" }); }
+  });
+  document.querySelectorAll("[data-pet-act]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      SFX.coin();
+      await callApi("interact_pet", btn.dataset.petAct);
+      poll();
+    });
+  });
+
   document.getElementById("themes-grid").addEventListener("click", async (e) => {
     const card = e.target.closest(".theme-card"); if (!card) return;
     const res = await callApi("select_theme", card.dataset.tid);
@@ -681,6 +754,20 @@ function bindEvents() {
   document.getElementById("cfg-idle-input").addEventListener("change", (e) => applyIdle(e.target.value));
 
   document.getElementById("cfg-retro-idle").addEventListener("change", (e) => saveSetting({ retroactive_idle: e.target.checked }));
+  document.getElementById("cfg-pet-enabled").addEventListener("change", (e) => callApi("toggle_pet", e.target.checked).then(poll));
+  document.getElementById("cfg-pet-species").addEventListener("change", (e) => saveSetting({ pet_species: e.target.value }, "Mascot updated"));
+  document.getElementById("btn-apply-colors").addEventListener("click", async () => {
+    const colors = {};
+    ["bg", "bg2", "panel", "header", "accent", "text", "good", "gold"].forEach((k) => { colors[k] = document.getElementById(`clr-${k}`).value; });
+    await callApi("save_custom_colors", colors);
+    SFX.coin();
+    showToast({ kicker: "PALETTE", title: "Custom colors applied!" });
+    poll();
+  });
+  document.getElementById("btn-reset-colors").addEventListener("click", async () => {
+    await saveSetting({ active_theme: "pastel_pop", custom_colors: {} }, "Reset to Pastel Pop!");
+    poll();
+  });
   document.getElementById("cfg-widget").addEventListener("change", (e) => callApi("toggle_widget", e.target.checked).then(poll));
   document.getElementById("cfg-widget-cat").addEventListener("change", (e) => saveSetting({ widget_cat: e.target.checked }, e.target.checked ? "Widget cat ON" : "Widget cat OFF"));
   document.getElementById("cfg-widget-quotes").addEventListener("change", (e) => saveSetting({ widget_quotes: e.target.checked }, e.target.checked ? "Overlay quotes ON" : "Overlay quotes OFF"));
@@ -711,6 +798,27 @@ function bindEvents() {
   document.getElementById("btn-reset-today").addEventListener("click", async () => {
     if (!confirm("Reset today's stats and timeline?")) return;
     await callApi("reset_today"); poll();
+  });
+
+  // Resizable main-window split panels (saved in localStorage!)
+  document.querySelectorAll(".split-handle").forEach((handle) => {
+    const grid = document.getElementById(handle.dataset.resize);
+    if (!grid) return;
+    const key = `grindos_split_${grid.id}`;
+    const saved = localStorage.getItem(key);
+    if (saved) grid.style.setProperty("--split-left", saved);
+    let active = false;
+    handle.addEventListener("mousedown", (e) => { active = true; e.preventDefault(); });
+    window.addEventListener("mousemove", (e) => {
+      if (!active) return;
+      const r = grid.getBoundingClientRect();
+      const pct = Math.max(25, Math.min(75, ((e.clientX - r.left) / Math.max(1, r.width)) * 100));
+      const val = `${pct.toFixed(1)}fr`;
+      grid.style.setProperty("--split-left", val);
+      grid.style.setProperty("--split-right", `${(100 - pct).toFixed(1)}fr`);
+      localStorage.setItem(key, val);
+    });
+    window.addEventListener("mouseup", () => { active = false; });
   });
 
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });

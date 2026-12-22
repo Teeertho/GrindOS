@@ -151,6 +151,7 @@ FRIENDLY_APP_NAMES = {
     "onenote.exe": "OneNote",
     "discord.exe": "Discord",
     "spotify.exe": "Spotify",
+    "spotifast.exe": "SpotiFast",
     "vlc.exe": "VLC Player",
     "steam.exe": "Steam",
     "steamwebhelper.exe": "Steam",
@@ -731,18 +732,18 @@ class Win32Tracker:
 
     def get_spotify_status(self) -> Dict[str, Any]:
         """
-        Zero-dependency Spotify now-playing detector via Spotify's Win32 main window title.
-        When Spotify plays music, its window title is 'Artist - Song Title'.
-        When paused/idle, it reads 'Spotify Free', 'Spotify Premium', or 'Spotify'.
+        Zero-dependency Spotify & SpotiFast now-playing detector via Win32 window title.
+        Supports both official `Spotify.exe` and lightweight `SpotiFast.exe`.
         """
         result: Dict[str, Any] = {
             "running": False,
             "playing": False,
+            "source": "",
             "artist": "",
             "title": "",
             "display": "",
         }
-        found_titles: List[str] = []
+        found: List[Tuple[str, str]] = []
 
         def cb(hwnd, lparam):
             if not user32.IsWindowVisible(hwnd):
@@ -752,9 +753,12 @@ class Win32Tracker:
                 return True
             pid_dw = wintypes.DWORD(0)
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid_dw))
-            pname = self._get_cached_proc_name(int(pid_dw.value))
-            if pname.lower() == "spotify.exe":
-                found_titles.append(title)
+            pname = self._get_cached_proc_name(int(pid_dw.value)).lower()
+            tlow = title.lower()
+            if pname == "spotify.exe":
+                found.append(("Spotify", title))
+            elif "spotifast" in pname or "spotifast" in tlow:
+                found.append(("SpotiFast", title))
             return True
 
         try:
@@ -762,21 +766,31 @@ class Win32Tracker:
         except Exception:
             return result
 
-        if not found_titles:
+        if not found:
             return result
 
         result["running"] = True
-        idle_titles = {"spotify", "spotify free", "spotify premium", "drag", "advertisement"}
-        for t in found_titles:
-            low = t.strip().lower()
-            if low in idle_titles:
+        result["source"] = found[0][0]
+        idle_titles = {"spotify", "spotify free", "spotify premium", "spotifast", "drag", "advertisement", "paused", "nothing playing"}
+        for src, t in found:
+            cleaned = t.replace(" - SpotiFast", "").replace(" | SpotiFast", "").replace(" — SpotiFast", "").strip()
+            low = cleaned.lower()
+            if not cleaned or low in idle_titles:
                 continue
-            if " - " in t:
-                artist, song = t.split(" - ", 1)
+            if " - " in cleaned:
+                artist, song = cleaned.split(" - ", 1)
                 result["playing"] = True
+                result["source"] = src
                 result["artist"] = artist.strip()
                 result["title"] = song.strip()
-                result["display"] = t.strip()
+                result["display"] = cleaned
+                return result
+            if src == "SpotiFast":
+                result["playing"] = True
+                result["source"] = src
+                result["artist"] = "SpotiFast"
+                result["title"] = cleaned
+                result["display"] = cleaned
                 return result
         return result
 

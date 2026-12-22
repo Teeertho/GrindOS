@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="arcade_16">
+<html lang="en" data-theme="pastel_pop">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -21,7 +21,7 @@
           <span class="status-led" id="status-led"></span>
           <span class="pixel brand-name">GRIND<span class="c-accent">OS</span></span>
         </div>
-        <span class="rom-tag mono">v1.3</span>
+        <span class="rom-tag mono">v1.4</span>
       </div>
 
       <div class="hud-stats">
@@ -55,6 +55,9 @@
       </div>
 
       <div class="hud-actions">
+        <button class="arc-btn btn-widget" id="btn-pet-toggle" title="Toggle roaming desktop Pet (Click=pet, DblClick=snack, Scroll=belly rub!)">
+          <span class="pixel sm">PET</span>
+        </button>
         <button class="arc-btn btn-widget" id="btn-widget-toggle" title="Toggle always-on-top Mini HUD Widget">
           <span class="pixel sm">HUD</span>
         </button>
@@ -110,8 +113,8 @@
           </div>
         </article>
 
-        <!-- Primary Clock & Target Grid -->
-        <div class="hero-grid" id="hero-grid">
+        <!-- Primary Clock & Target Grid (RESIZABLE!) -->
+        <div class="split-grid" id="hero-grid" data-split-id="hero">
           <!-- Giant Clock + Fidgeting Pixel Cat -->
           <article class="box clock-card" id="companion-card" data-state="active">
             <div class="box-title-bar">
@@ -191,6 +194,8 @@
               </div>
             </div>
           </article>
+
+          <div class="split-handle" data-resize="hero-grid" title="Drag to resize panels"></div>
 
           <!-- Main Monitor Target & AFK Sensor -->
           <article class="box task-card">
@@ -284,8 +289,8 @@
           </div>
         </article>
 
-        <!-- Bottom Grid: Radar + Top Apps (both individually hideable!) -->
-        <div class="bottom-grid" id="bottom-grid">
+        <!-- Bottom Grid: Radar + Top Apps (RESIZABLE & hideable!) -->
+        <div class="split-grid" id="bottom-grid" data-split-id="bottom">
           <article class="box" id="panel-radar">
             <div class="box-title-bar">
               <span class="pixel xs">MONITOR RADAR</span>
@@ -306,6 +311,8 @@
               </div>
             </div>
           </article>
+
+          <div class="split-handle" data-resize="bottom-grid" title="Drag to resize panels"></div>
 
           <article class="box" id="panel-top-apps">
             <div class="box-title-bar">
@@ -382,11 +389,27 @@
       <section class="tab-panel" id="tab-shop">
         <div class="section-header">
           <div>
-            <h2 class="pixel section-title">ITEM SHOP</h2>
-            <p class="section-sub">Spend Gold on break passes and crisp 16-bit palettes.</p>
+            <h2 class="pixel section-title">ITEM &amp; PET SHOP</h2>
+            <p class="section-sub">Dress up Mochi / Shiro with bells, crowns &amp; toys — or buy break passes &amp; cartoon palettes!</p>
           </div>
           <div class="stat-slot big-gold"><span class="slot-lbl">GOLD</span><span class="slot-val c-gold" id="shop-coins">0</span></div>
         </div>
+
+        <div class="pet-boutique-bar">
+          <div>
+            <div class="pixel xs" id="pet-shop-title">MOCHI THE CAT // HAPPINESS: 80%</div>
+            <div class="c-muted" style="font-size:12px;margin-top:4px">On desktop: <strong>Click</strong> = Pet · <strong>Double-click</strong> = Snack · <strong>Scroll</strong> = Belly Rub · <strong>Drag</strong> = Move</div>
+          </div>
+          <div class="bar-right">
+            <button class="arc-btn btn-mini" data-pet-act="pet">♥ PET</button>
+            <button class="arc-btn btn-mini" data-pet-act="snack">🍪 SNACK</button>
+            <button class="arc-btn btn-mini" data-pet-act="rub">✨ BELLY RUB</button>
+          </div>
+        </div>
+
+        <h3 class="pixel sub-head">PET CLOTHES &amp; TOYS</h3>
+        <div class="pet-shop-grid mb-md" id="pet-shop-grid"></div>
+
         <h3 class="pixel sub-head">REWARD PASSES</h3>
         <div class="rewards-grid" id="rewards-grid"></div>
         <article class="box mt-md">
@@ -473,6 +496,18 @@
               <button class="arc-btn btn-mini" id="btn-test-popup">TEST POPUP</button>
             </div>
             <div class="box-pad cfg-stack">
+              <label class="toggle-row">
+                <div><div class="toggle-title">Roaming Desktop Pet Mascot</div><div class="toggle-desc">Cute separate cat / Shiro walking on your screen (click=pet, dblclick=snack, scroll=belly rub!).</div></div>
+                <input type="checkbox" id="cfg-pet-enabled" class="retro-switch" />
+              </label>
+              <div class="field-group">
+                <label class="field-label">MASCOT CHARACTER</label>
+                <select id="cfg-pet-species" class="retro-select">
+                  <option value="auto">Auto (Shiro on Shinchan theme, Cat otherwise)</option>
+                  <option value="cat">Mochi (Pastel Cat)</option>
+                  <option value="shiro">Shiro (Shinchan's White Dog)</option>
+                </select>
+              </div>
               <label class="toggle-row">
                 <div><div class="toggle-title">On-Screen Mini HUD Widget</div><div class="toggle-desc">Draggable &amp; resizable corner HUD (grab bottom-right corner!).</div></div>
                 <input type="checkbox" id="cfg-widget" class="retro-switch" />
@@ -566,6 +601,28 @@
                 <button class="arc-btn btn-mini" id="btn-refresh-mons">REFRESH MONS</button>
                 <button class="arc-btn btn-mini" id="btn-reset-today">RESET TODAY</button>
                 <button class="arc-btn btn-quit" id="btn-quit-cfg">QUIT APP</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="box" style="grid-column: 1 / -1;">
+            <div class="box-title-bar">
+              <span class="pixel xs">CUSTOM UI COLOR PICKER</span>
+              <div class="bar-right">
+                <button class="arc-btn btn-primary btn-mini" id="btn-apply-colors">APPLY CUSTOM</button>
+                <button class="arc-btn btn-mini" id="btn-reset-colors">RESET TO PASTEL</button>
+              </div>
+            </div>
+            <div class="box-pad">
+              <div class="color-grid">
+                <label class="color-item">BACKGROUND<input type="color" id="clr-bg" value="#fff5eb" /></label>
+                <label class="color-item">BG ALT / BOXES<input type="color" id="clr-bg2" value="#ffe8d6" /></label>
+                <label class="color-item">PANEL SURFACE<input type="color" id="clr-panel" value="#fffaf5" /></label>
+                <label class="color-item">HEADER BAR<input type="color" id="clr-header" value="#ffd6e0" /></label>
+                <label class="color-item">ACCENT<input type="color" id="clr-accent" value="#ff5c8a" /></label>
+                <label class="color-item">TEXT<input type="color" id="clr-text" value="#3d2b24" /></label>
+                <label class="color-item">PROD / GOOD<input type="color" id="clr-good" value="#2fbf8f" /></label>
+                <label class="color-item">GOLD<input type="color" id="clr-gold" value="#f4a226" /></label>
               </div>
             </div>
           </article>

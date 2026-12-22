@@ -27,6 +27,7 @@ sys.path.insert(0, str(BASE_DIR))
 
 from database import GrindDatabase, combo_info, level_progress
 from overlays import MiniHudWidget, TrophyPopup
+from pet_overlay import PetOverlay
 from quotes import QuoteManager
 from tracker import Win32Tracker
 from tray import SystemTray
@@ -99,11 +100,12 @@ class SessionStats:
 class GrindEngine:
     """Coordinates background Win32 polling, idle threshold logic, and DB persistence."""
 
-    def __init__(self, db: GrindDatabase, tracker: Win32Tracker, widget: Optional[MiniHudWidget] = None, popup: Optional[TrophyPopup] = None, quotes: Optional[QuoteManager] = None):
+    def __init__(self, db: GrindDatabase, tracker: Win32Tracker, widget: Optional[MiniHudWidget] = None, popup: Optional[TrophyPopup] = None, quotes: Optional[QuoteManager] = None, pet: Optional[PetOverlay] = None):
         self.db = db
         self.tracker = tracker
         self.widget = widget
         self.popup = popup
+        self.pet = pet
         self.quotes = quotes or QuoteManager(EXPORT_DIR / "quotes_cache.json")
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
@@ -471,6 +473,17 @@ class GrindEngine:
                     "spotify_display": str(self._spotify_cache.get("display", "")),
                 })
 
+            if self.pet and self.pet.is_visible():
+                ps = self.db.get_pet_state()
+                self.pet.update({
+                    "species": ps["species"],
+                    "cloth": ps["equipped_cloth"],
+                    "toy": ps["equipped_toy"],
+                    "mode": "work" if self.work_mode else "chill",
+                    "is_idle": self.is_idle,
+                    "combo_mult": cinfo_now["multiplier"],
+                })
+
     def toggle_work_mode(self, target: Optional[bool] = None) -> Dict[str, Any]:
         with self._lock:
             new_mode = (not self.work_mode) if target is None else bool(target)
@@ -523,6 +536,7 @@ class GrindAPI:
         widget: Optional[MiniHudWidget] = None,
         popup: Optional[TrophyPopup] = None,
         tray: Optional[SystemTray] = None,
+        pet: Optional[PetOverlay] = None,
         quit_cb: Optional[Any] = None,
     ):
         self.db = db
@@ -532,6 +546,7 @@ class GrindAPI:
         self.widget = widget
         self.popup = popup
         self.tray = tray
+        self.pet = pet
         self.quit_cb = quit_cb
 
     def get_state(self) -> Dict[str, Any]:
@@ -556,8 +571,41 @@ class GrindAPI:
                 "idle_limit": int(new_settings.get("idle_threshold_sec", 10)),
             })
         if self.popup and "active_theme" in (updates or {}):
-            self.popup.set_theme(str(new_settings.get("active_theme", "arcade_16")))
+            self.popup.set_theme(str(new_settings.get("active_theme", "pastel_pop")))
+        if self.pet and any(k in (updates or {}) for k in ("pet_enabled", "pet_species", "pet_equipped_cloth", "pet_equipped_toy", "active_theme")):
+            ps = self.db.get_pet_state()
+            self.pet.update({"species": ps["species"], "cloth": ps["equipped_cloth"], "toy": ps["equipped_toy"]})
+            if "pet_enabled" in (updates or {}):
+                self.pet.set_visible(bool(new_settings.get("pet_enabled", True)))
         return {"ok": True, "settings": new_settings}
+
+    def toggle_pet(self, target: Optional[bool] = None) -> Dict[str, Any]:
+        cur = bool(self.db.get_settings().get("pet_enabled", True))
+        nxt = (not cur) if target is None else bool(target)
+        self.db.update_settings({"pet_enabled": nxt})
+        if self.pet:
+            ps = self.db.get_pet_state()
+            self.pet.update({"species": ps["species"], "cloth": ps["equipped_cloth"], "toy": ps["equipped_toy"]})
+            self.pet.set_visible(nxt)
+        return {"ok": True, "pet_enabled": nxt}
+
+    def buy_or_equip_pet_item(self, item_id: str) -> Dict[str, Any]:
+        res = self.db.buy_or_equip_pet_item(item_id)
+        if res.get("ok") and self.pet:
+            ps = self.db.get_pet_state()
+            self.pet.update({"species": ps["species"], "cloth": ps["equipped_cloth"], "toy": ps["equipped_toy"]})
+        return res
+
+    def interact_pet(self, action: str) -> Dict[str, Any]:
+        res = self.db.interact_pet(action)
+        if res.get("ok") and self.pet:
+            self.pet._trigger_action(action)
+        return res
+
+    def save_custom_colors(self, colors: Dict[str, str]) -> Dict[str, Any]:
+        clean = {k: str(v) for k, v in (colors or {}).items() if isinstance(v, str) and v.startswith("#") and len(v) == 7}
+        self.db.update_settings({"custom_colors": clean, "active_theme": "custom"})
+        return {"ok": True, "custom_colors": clean}
 
     def toggle_widget(self, target: Optional[bool] = None) -> Dict[str, Any]:
         cur = bool(self.db.get_settings().get("widget_enabled", False))
@@ -650,7 +698,13 @@ class GrindAPI:
         return {"ok": ok}
 
     def select_theme(self, theme_id: str) -> Dict[str, Any]:
-        return self.db.unlock_or_equip_theme(theme_id)
+        res = self.db.unlock_or_equip_theme(theme_id)
+        if res.get("ok") and self.pet:
+            ps = self.db.get_pet_state()
+            self.pet.update({"species": ps["species"], "cloth": ps["equipped_cloth"], "toy": ps["equipped_toy"]})
+        if res.get("ok") and self.popup:
+            self.popup.set_theme(str(res["theme_id"]))
+        return res
 
     def peek_monitor(self) -> Dict[str, Any]:
         settings = self.db.get_settings()
@@ -742,11 +796,20 @@ def main():
     popup.set_theme(str(settings.get("active_theme", "arcade_16")))
     widget.set_visible(bool(settings.get("widget_enabled", False)))
 
+    def on_pet_interact(action: str):
+        db.interact_pet(action)
+        engine._push_event("pet_interact", {"action": action})
+
+    pet = PetOverlay(on_interact=on_pet_interact)
+    ps_init = db.get_pet_state()
+    pet.update({"species": ps_init["species"], "cloth": ps_init["equipped_cloth"], "toy": ps_init["equipped_toy"]})
+    pet.set_visible(bool(settings.get("pet_enabled", True)))
+
     quotes_mgr = QuoteManager(EXPORT_DIR / "quotes_cache.json")
     if settings.get("fetch_online_quotes", True):
         quotes_mgr.fetch_online_async()
 
-    engine = GrindEngine(db, tracker, widget=widget, popup=popup, quotes=quotes_mgr)
+    engine = GrindEngine(db, tracker, widget=widget, popup=popup, quotes=quotes_mgr, pet=pet)
 
     def full_quit():
         lifecycle["force_quit"] = True
@@ -756,6 +819,7 @@ def main():
                 db.complete_session(summary)
         engine.stop()
         widget.stop()
+        pet.stop()
         popup.stop()
         tray.stop()
         win = window_ref.get("window")
@@ -783,22 +847,23 @@ def main():
         },
     )
 
-    api = GrindAPI(db, engine, tracker, window_ref, widget=widget, popup=popup, tray=tray, quit_cb=full_quit)
+    api = GrindAPI(db, engine, tracker, window_ref, widget=widget, popup=popup, tray=tray, pet=pet, quit_cb=full_quit)
 
     widget.start()
+    pet.start()
     popup.start()
     tray.start()
     engine.start()
 
     ui_path = BUNDLE_DIR / "ui" / "index.html"
     window = webview.create_window(
-        title="GrindOS — Arcade Productivity Tracker",
+        title="GrindOS — Cozy Retro Productivity Tracker",
         url=ui_path.as_uri(),
         js_api=api,
         width=1480,
         height=900,
         min_size=(1000, 680),
-        background_color="#0f1629",
+        background_color="#fff5eb",
         text_select=False,
     )
     window_ref["window"] = window

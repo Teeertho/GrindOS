@@ -45,7 +45,12 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "retroactive_idle": True,          # Reclassify the N idle seconds as unproductive when idle triggers
     "sound_enabled": True,             # Retro Web Audio SFX
     "scanlines_enabled": False,        # Optional subtle CRT scanline lines (off by default for crisp pixels)
-    "active_theme": "arcade_16",       # Active solid retro palette ID
+    "active_theme": "pastel_pop",      # Active solid retro palette ID
+    "custom_colors": {},               # User-customized UI colors ({bg, panel, header, accent, text, good, gold, danger})
+    "pet_enabled": True,               # Separate roaming desktop mascot overlay
+    "pet_species": "auto",             # 'auto' (Shiro on Shinchan theme, Mochi otherwise) | 'cat' | 'shiro'
+    "pet_equipped_cloth": "",          # Equipped pet accessory/clothing ID
+    "pet_equipped_toy": "",            # Equipped pet toy ID
     "track_self": False,               # Don't count GrindOS itself over Monitor 1 apps
     "daily_goal_minutes": 180,         # Daily productive target
     "start_in_work_mode": True,        # Start clocking immediately when launched
@@ -53,8 +58,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "desktop_popups": True,            # Always-on-top top-of-screen Achievement / Level Up popup
     "widget_enabled": False,           # Toggleable always-on-top Mini HUD overlay
     "widget_quotes": True,             # Show rotating motivational quote bar inside Mini HUD overlay
-    "widget_cat": True,                # Show cute fidgeting pixel cat inside Mini HUD overlay
-    "widget_spotify": True,            # Show live Spotify track inside Mini HUD overlay
+    "widget_cat": False,               # Legacy mini-cat inside HUD (now separate roaming pet!)
+    "widget_spotify": True,            # Show live Spotify / SpotiFast track inside Mini HUD overlay
     "widget_x": None,                  # Saved Mini HUD X position
     "widget_y": None,                  # Saved Mini HUD Y position
     "widget_w": 390,                   # Saved Mini HUD width (resizable!)
@@ -76,6 +81,24 @@ LEGACY_THEME_MAP = {
     "synthwave": "pico8",
     "matrix_crt": "gameboy_dmg",
 }
+
+PET_SHOP_CATALOG = [
+    # Clothes & Accessories
+    {"id": "bell_collar", "slot": "cloth", "name": "Gold Bell Collar", "desc": "Classic red collar with a shiny jingling bell!", "cost": 20, "preview": "#e63946"},
+    {"id": "strawberry_bow", "slot": "cloth", "name": "Strawberry Bow", "desc": "Cute pastel pink ribbon bow for extra charm.", "cost": 30, "preview": "#ff85a2"},
+    {"id": "cozy_scarf", "slot": "cloth", "name": "Cozy Stripe Scarf", "desc": "Warm coral knit scarf for late-night edits.", "cost": 45, "preview": "#ff7f50"},
+    {"id": "cool_shades", "slot": "cloth", "name": "Pixel Shades", "desc": "Too cool for distractions sunglasses.", "cost": 55, "preview": "#2b2d42"},
+    {"id": "wizard_hat", "slot": "cloth", "name": "Star Wizard Hat", "desc": "Pastel lavender witch/wizard hat with gold star.", "cost": 75, "preview": "#9b72cf"},
+    {"id": "action_mask", "slot": "cloth", "name": "Action Bastion Mask", "desc": "Shinchan-inspired green hero eye mask!", "cost": 80, "preview": "#52b788"},
+    {"id": "mini_crown", "slot": "cloth", "name": "Tiny Royal Crown", "desc": "Solid gold crown for true focus royalty.", "cost": 110, "preview": "#ffd43b"},
+    {"id": "angel_halo", "slot": "cloth", "name": "Golden Halo", "desc": "Floating pixel halo for spotless streaks.", "cost": 150, "preview": "#ffe066"},
+    # Toys
+    {"id": "wool_ball", "slot": "toy", "name": "Wool Yarn Ball", "desc": "Bouncing pink yarn ball your pet bats around!", "cost": 25, "preview": "#ff70a6"},
+    {"id": "windup_mouse", "slot": "toy", "name": "Squeaky Mouse", "desc": "Classic cute grey mouse toy to chase.", "cost": 40, "preview": "#adb5bd"},
+    {"id": "fish_plush", "slot": "toy", "name": "Blue Fish Plushie", "desc": "Squishy pastel fish pillow companion.", "cost": 55, "preview": "#72efdd"},
+    {"id": "mini_bone", "slot": "toy", "name": "Doggy Bone Chew", "desc": "Shiro's favorite crunchy cream bone!", "cost": 45, "preview": "#fff3d6"},
+    {"id": "star_ball", "slot": "toy", "name": "Arcade Star Orb", "desc": "Glowing golden pixel star that hops beside you.", "cost": 90, "preview": "#ffd43b"},
+]
 
 COMBO_TIERS = [
     (0, 1.0, "WARMING UP", "#8c96b8"),
@@ -102,39 +125,53 @@ RANK_TITLES = [
 
 THEME_CATALOG = [
     {
+        "id": "pastel_pop",
+        "name": "PASTEL POP",
+        "description": "Cozy strawberry cream, mint & buttercup retro UI.",
+        "cost": 0,
+        "preview": ["#fff5eb", "#ff7597", "#52d1a0", "#ffd166"],
+    },
+    {
+        "id": "shinchan",
+        "name": "SHINCHAN & SHIRO",
+        "description": "Kasukabe red, yellow & sky — switches pet to SHIRO!",
+        "cost": 0,
+        "preview": ["#fff8dc", "#ef3e36", "#ffd23f", "#45b7e8"],
+    },
+    {
+        "id": "doraemon",
+        "name": "DORAEMON",
+        "description": "Future gadget sky blue, pocket white & bell gold.",
+        "cost": 45,
+        "preview": ["#f0f9ff", "#00a0e9", "#e60033", "#ffd93b"],
+    },
+    {
+        "id": "lofi_berry",
+        "name": "LOFI BERRY",
+        "description": "Soft night plum, peach blossom & lavender.",
+        "cost": 55,
+        "preview": ["#2a1e38", "#ff9ebb", "#a8e6cf", "#ffe08a"],
+    },
+    {
+        "id": "pokemon_gb",
+        "name": "POKEMON GB",
+        "description": "Handheld sage cream & Pokéball crimson.",
+        "cost": 70,
+        "preview": ["#eef4d4", "#e53935", "#3b82f6", "#7cb342"],
+    },
+    {
         "id": "arcade_16",
         "name": "ARCADE 16",
-        "description": "Solid 16-bit slate cabinet with cyan, gold & green.",
+        "description": "Classic vibrant cobalt cabinet dark mode.",
         "cost": 0,
-        "preview": ["#181d2b", "#4cc9f0", "#f5c542", "#52e06b"],
+        "preview": ["#182240", "#00e5ff", "#ffd43b", "#38f274"],
     },
     {
-        "id": "famicom",
-        "name": "FAMICOM CRT",
-        "description": "Warm NES charcoal, cream text & famicom red trim.",
+        "id": "custom",
+        "name": "CUSTOM",
+        "description": "Your own custom picked color palette!",
         "cost": 0,
-        "preview": ["#1f1b1a", "#fbf2e2", "#e3473b", "#f5bd42"],
-    },
-    {
-        "id": "pico8",
-        "name": "PICO-8",
-        "description": "Classic 16-color fantasy console palette.",
-        "cost": 60,
-        "preview": ["#1d2b53", "#29adff", "#ff004d", "#ffec27"],
-    },
-    {
-        "id": "gameboy_dmg",
-        "name": "GAMEBOY DMG",
-        "description": "Opaque 4-shade olive handheld screen.",
-        "cost": 90,
-        "preview": ["#2b3e24", "#9bbc0f", "#cadc9f", "#547040"],
-    },
-    {
-        "id": "amber_term",
-        "name": "AMBER TERM",
-        "description": "Phosphor amber terminal on solid espresso black.",
-        "cost": 120,
-        "preview": ["#1c150c", "#ffb000", "#ffdfa0", "#ff5533"],
+        "preview": ["#ff8fab", "#a2d2ff", "#bde0fe", "#ffc8dd"],
     },
 ]
 
@@ -436,6 +473,17 @@ class GrindDatabase:
                     cost INTEGER NOT NULL,
                     redeemed_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS pet_inventory (
+                    item_id TEXT PRIMARY KEY,
+                    bought_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS pet_stats (
+                    id INTEGER PRIMARY KEY CHECK(id = 1),
+                    happiness REAL NOT NULL DEFAULT 80,
+                    pets_count INTEGER NOT NULL DEFAULT 0,
+                    snacks_count INTEGER NOT NULL DEFAULT 0,
+                    rubs_count INTEGER NOT NULL DEFAULT 0
+                );
                 CREATE TABLE IF NOT EXISTS sessions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     started_at TEXT NOT NULL,
@@ -462,8 +510,9 @@ class GrindDatabase:
                     "INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)",
                     (k, json.dumps(v)),
                 )
-            # Profile row
+            # Profile & Pet stats row
             cur.execute("INSERT OR IGNORE INTO profile(id) VALUES(1)")
+            cur.execute("INSERT OR IGNORE INTO pet_stats(id) VALUES(1)")
             # App rules (only seed if empty so user overrides stick)
             count = cur.execute("SELECT COUNT(*) FROM app_rules").fetchone()[0]
             if count == 0:
@@ -1017,14 +1066,78 @@ class GrindDatabase:
             self.conn.commit()
             return cur.rowcount > 0
 
+    def get_pet_state(self) -> Dict[str, Any]:
+        with self._lock:
+            row = self.conn.execute("SELECT * FROM pet_stats WHERE id=1").fetchone()
+            owned = [r["item_id"] for r in self.conn.execute("SELECT item_id FROM pet_inventory").fetchall()]
+            s = self.get_settings()
+            theme = s.get("active_theme", "pastel_pop")
+            sp_pref = s.get("pet_species", "auto")
+            species = ("shiro" if theme == "shinchan" else "cat") if sp_pref == "auto" else sp_pref
+            return {
+                "happiness": int(round(float(row["happiness"]) if row else 80)),
+                "pets_count": int(row["pets_count"]) if row else 0,
+                "snacks_count": int(row["snacks_count"]) if row else 0,
+                "rubs_count": int(row["rubs_count"]) if row else 0,
+                "owned_items": owned,
+                "equipped_cloth": s.get("pet_equipped_cloth", ""),
+                "equipped_toy": s.get("pet_equipped_toy", ""),
+                "species": species,
+                "species_pref": sp_pref,
+            }
+
+    def interact_pet(self, action: str) -> Dict[str, Any]:
+        """action: 'pet' | 'snack' | 'rub'"""
+        deltas = {
+            "pet": ("pets_count", 6.0),
+            "snack": ("snacks_count", 14.0),
+            "rub": ("rubs_count", 9.0),
+        }
+        if action not in deltas:
+            return {"ok": False}
+        col, boost = deltas[action]
+        with self._lock:
+            self.conn.execute(
+                f"UPDATE pet_stats SET {col} = {col} + 1, happiness = MIN(100, happiness + ?) WHERE id=1",
+                (boost,),
+            )
+            self.conn.commit()
+            return {"ok": True, **self.get_pet_state()}
+
+    def buy_or_equip_pet_item(self, item_id: str) -> Dict[str, Any]:
+        item = next((i for i in PET_SHOP_CATALOG if i["id"] == item_id), None)
+        if not item:
+            return {"ok": False, "error": "Item not found."}
+        setting_key = "pet_equipped_cloth" if item["slot"] == "cloth" else "pet_equipped_toy"
+        with self._lock:
+            owned = self.conn.execute("SELECT 1 FROM pet_inventory WHERE item_id=?", (item_id,)).fetchone()
+            s = self.get_settings()
+            if not owned:
+                prof = self.conn.execute("SELECT coins FROM profile WHERE id=1").fetchone()
+                if float(prof["coins"]) < item["cost"]:
+                    return {"ok": False, "error": f"Need {item['cost']} Gold!"}
+                self.conn.execute("UPDATE profile SET coins = coins - ? WHERE id=1", (item["cost"],))
+                self.conn.execute(
+                    "INSERT INTO pet_inventory(item_id, bought_at) VALUES(?, ?)",
+                    (item_id, dt.datetime.now().isoformat(timespec="seconds")),
+                )
+                self.update_settings({setting_key: item_id})
+                self.conn.commit()
+                return {"ok": True, "action": "bought", "item": item}
+            # Already owned -> toggle equip/unequip!
+            new_val = "" if s.get(setting_key) == item_id else item_id
+            self.update_settings({setting_key: new_val})
+            self.conn.commit()
+            return {"ok": True, "action": "equipped" if new_val else "unequipped", "item": item}
+
     def unlock_or_equip_theme(self, theme_id: str) -> Dict[str, Any]:
         theme = next((t for t in THEME_CATALOG if t["id"] == theme_id), None)
         if not theme:
             return {"ok": False, "error": "Theme not found."}
         with self._lock:
             prof = self.conn.execute("SELECT coins, unlocked_themes FROM profile WHERE id=1").fetchone()
-            raw_themes = json.loads(prof["unlocked_themes"] or '["arcade_16","famicom"]')
-            unlocked = list(dict.fromkeys([LEGACY_THEME_MAP.get(t, t) for t in raw_themes] + ["arcade_16", "famicom"]))
+            raw_themes = json.loads(prof["unlocked_themes"] or '["pastel_pop","shinchan","arcade_16","custom"]')
+            unlocked = list(dict.fromkeys([LEGACY_THEME_MAP.get(t, t) for t in raw_themes] + ["pastel_pop", "shinchan", "arcade_16", "custom"]))
             if theme_id not in unlocked:
                 cost = int(theme["cost"])
                 if float(prof["coins"]) < cost:
@@ -1121,8 +1234,8 @@ class GrindDatabase:
             prof = self.conn.execute("SELECT * FROM profile WHERE id=1").fetchone()
             settings = self.get_settings()
             lvl_info = level_progress(int(prof["xp"]))
-            raw_themes = json.loads(prof["unlocked_themes"] or '["arcade_16","famicom"]')
-            unlocked_themes = list(dict.fromkeys([LEGACY_THEME_MAP.get(t, t) for t in raw_themes] + ["arcade_16", "famicom"]))
+            raw_themes = json.loads(prof["unlocked_themes"] or '["pastel_pop","shinchan","arcade_16","custom"]')
+            unlocked_themes = list(dict.fromkeys([LEGACY_THEME_MAP.get(t, t) for t in raw_themes] + ["pastel_pop", "shinchan", "arcade_16", "custom"]))
 
             self._ensure_daily_row(t)
             day = self.conn.execute("SELECT * FROM daily_stats WHERE date=?", (t,)).fetchone()
@@ -1248,6 +1361,8 @@ class GrindDatabase:
                 "quests": self.get_quests(),
                 "achievements": achievements,
                 "themes": THEME_CATALOG,
+                "pet_shop": PET_SHOP_CATALOG,
+                "pet": self.get_pet_state(),
                 "rewards": rewards,
                 "redemptions": redemptions,
                 "history": history,
