@@ -44,13 +44,27 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "primary_monitor_device": "",      # Empty = auto-detect Windows Primary Monitor (Monitor 1)
     "retroactive_idle": True,          # Reclassify the N idle seconds as unproductive when idle triggers
     "sound_enabled": True,             # Retro Web Audio SFX
-    "scanlines_enabled": True,         # Subtle CRT scanline overlay
-    "active_theme": "arcade_neon",     # Active UI theme ID
+    "scanlines_enabled": False,        # Optional subtle CRT scanline lines (off by default for crisp pixels)
+    "active_theme": "arcade_16",       # Active solid retro palette ID
     "track_self": False,               # Don't count GrindOS itself over Monitor 1 apps
     "daily_goal_minutes": 180,         # Daily productive target
     "start_in_work_mode": True,        # Start clocking immediately when launched
-    "notifications_enabled": True,     # Animated toast popups
+    "notifications_enabled": True,     # In-app notification banners
+    "desktop_popups": True,            # Always-on-top top-of-screen Achievement / Level Up popup
+    "widget_enabled": False,           # Toggleable always-on-top Mini HUD overlay
+    "widget_quotes": True,             # Show rotating motivational quote bar inside Mini HUD overlay
+    "widget_x": None,                  # Saved Mini HUD X position
+    "widget_y": None,                  # Saved Mini HUD Y position
+    "close_to_tray": True,             # Spotify-style: close button hides to tray instead of quitting
+    "quote_interval_sec": 25,          # Motivational quote rotation interval
     "reduced_motion": False,           # Accessibility toggle
+}
+
+LEGACY_THEME_MAP = {
+    "arcade_neon": "arcade_16",
+    "cyber_amber": "amber_term",
+    "synthwave": "pico8",
+    "matrix_crt": "gameboy_dmg",
 }
 
 COMBO_TIERS = [
@@ -78,39 +92,39 @@ RANK_TITLES = [
 
 THEME_CATALOG = [
     {
-        "id": "arcade_neon",
-        "name": "ARCADE NEON",
-        "description": "Electric cyan, hot magenta & acid lime cockpit.",
+        "id": "arcade_16",
+        "name": "ARCADE 16",
+        "description": "Solid 16-bit slate cabinet with cyan, gold & green.",
         "cost": 0,
-        "preview": ["#0d0f1a", "#00f0ff", "#ff2a85", "#39ff14"],
+        "preview": ["#181d2b", "#4cc9f0", "#f5c542", "#52e06b"],
     },
     {
-        "id": "cyber_amber",
-        "name": "CYBER AMBER",
-        "description": "Warm phosphor CRT amber & smoked espresso glass.",
+        "id": "famicom",
+        "name": "FAMICOM CRT",
+        "description": "Warm NES charcoal, cream text & famicom red trim.",
         "cost": 0,
-        "preview": ["#14100b", "#ffb000", "#ff5e00", "#ffe066"],
+        "preview": ["#1f1b1a", "#fbf2e2", "#e3473b", "#f5bd42"],
     },
     {
-        "id": "synthwave",
-        "name": "SYNTHWAVE 84",
-        "description": "Sunset violet, coral plasma & neon grid horizon.",
+        "id": "pico8",
+        "name": "PICO-8",
+        "description": "Classic 16-color fantasy console palette.",
         "cost": 60,
-        "preview": ["#13091f", "#ff4fd8", "#ff9e2c", "#2ef2ff"],
-    },
-    {
-        "id": "matrix_crt",
-        "name": "MATRIX CRT",
-        "description": "Pure emerald hacker terminal on void black.",
-        "cost": 90,
-        "preview": ["#07110a", "#00ff66", "#7dffb3", "#22c55e"],
+        "preview": ["#1d2b53", "#29adff", "#ff004d", "#ffec27"],
     },
     {
         "id": "gameboy_dmg",
         "name": "GAMEBOY DMG",
-        "description": "Crisp retro handheld olive-sage & high contrast.",
+        "description": "Opaque 4-shade olive handheld screen.",
+        "cost": 90,
+        "preview": ["#2b3e24", "#9bbc0f", "#cadc9f", "#547040"],
+    },
+    {
+        "id": "amber_term",
+        "name": "AMBER TERM",
+        "description": "Phosphor amber terminal on solid espresso black.",
         "cost": 120,
-        "preview": ["#162216", "#9bbc0f", "#cadc9f", "#8bac0f"],
+        "preview": ["#1c150c", "#ffb000", "#ffdfa0", "#ff5533"],
     },
 ]
 
@@ -360,7 +374,7 @@ class GrindDatabase:
                     best_streak_days INTEGER NOT NULL DEFAULT 0,
                     last_active_date TEXT NOT NULL DEFAULT '',
                     best_focus_streak_sec REAL NOT NULL DEFAULT 0,
-                    unlocked_themes TEXT NOT NULL DEFAULT '["arcade_neon","cyber_amber"]',
+                    unlocked_themes TEXT NOT NULL DEFAULT '["arcade_16","famicom"]',
                     sessions_completed INTEGER NOT NULL DEFAULT 0,
                     total_claims INTEGER NOT NULL DEFAULT 0
                 );
@@ -457,6 +471,8 @@ class GrindDatabase:
                     out[r["key"]] = json.loads(r["value"])
                 except Exception:
                     out[r["key"]] = r["value"]
+            if out.get("active_theme") in LEGACY_THEME_MAP:
+                out["active_theme"] = LEGACY_THEME_MAP[out["active_theme"]]
             return out
 
     def update_settings(self, updates: Dict[str, Any]) -> Dict[str, Any]:
@@ -475,8 +491,17 @@ class GrindDatabase:
                         v = max(15, min(720, int(round(float(v)))))
                     except Exception:
                         v = 180
+                elif k in ("widget_x", "widget_y"):
+                    v = int(v) if v is not None else None
                 elif k == "monitor_mode":
                     v = "primary_only" if v not in ("primary_only", "active_foreground") else v
+                elif k == "quote_interval_sec":
+                    try:
+                        v = max(8, min(300, int(round(float(v)))))
+                    except Exception:
+                        v = 25
+                elif k == "active_theme":
+                    v = LEGACY_THEME_MAP.get(v, v)
                 current[k] = v
                 self.conn.execute(
                     "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -622,6 +647,7 @@ class GrindDatabase:
         combo_mult: float,
         focus_streak_sec: float,
         now_ts: float,
+        check_achievements: bool = True,
     ) -> Dict[str, Any]:
         """Persist a single tracking tick and return earned xp/coins & any newly unlocked achievements."""
         t = today_str()
@@ -721,7 +747,7 @@ class GrindDatabase:
                     (t, max(0.0, now_ts - dt_sec), now_ts, blk_name, blk_cat, state, monitor_label),
                 )
 
-            newly_unlocked = self._check_achievements_locked()
+            newly_unlocked = self._check_achievements_locked() if check_achievements else []
             self.conn.commit()
 
         return {
@@ -952,7 +978,8 @@ class GrindDatabase:
             return {"ok": False, "error": "Theme not found."}
         with self._lock:
             prof = self.conn.execute("SELECT coins, unlocked_themes FROM profile WHERE id=1").fetchone()
-            unlocked = json.loads(prof["unlocked_themes"] or '["arcade_neon","cyber_amber"]')
+            raw_themes = json.loads(prof["unlocked_themes"] or '["arcade_16","famicom"]')
+            unlocked = list(dict.fromkeys([LEGACY_THEME_MAP.get(t, t) for t in raw_themes] + ["arcade_16", "famicom"]))
             if theme_id not in unlocked:
                 cost = int(theme["cost"])
                 if float(prof["coins"]) < cost:
@@ -998,6 +1025,28 @@ class GrindDatabase:
             xp = int(row["xp"]) if row else 0
         return level_progress(xp)["level"]
 
+    def get_hud_quick_stats(self) -> Dict[str, Any]:
+        """Ultra-lightweight 2-query lookup for the background loop & Mini HUD Widget."""
+        t = today_str()
+        with self._lock:
+            prof = self.conn.execute("SELECT xp, coins FROM profile WHERE id=1").fetchone()
+            day = self.conn.execute("SELECT productive_sec FROM daily_stats WHERE date=?", (t,)).fetchone()
+        lvl = level_progress(int(prof["xp"]) if prof else 0)
+        return {
+            "level": lvl["level"],
+            "rank": lvl["rank"],
+            "progress": lvl["progress"],
+            "coins": int(prof["coins"]) if prof else 0,
+            "productive_sec": float(day["productive_sec"]) if day else 0.0,
+        }
+
+    def check_achievements_now(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            newly = self._check_achievements_locked()
+            if newly:
+                self.conn.commit()
+            return newly
+
     def reset_today(self) -> None:
         t = today_str()
         with self._lock:
@@ -1027,7 +1076,8 @@ class GrindDatabase:
             prof = self.conn.execute("SELECT * FROM profile WHERE id=1").fetchone()
             settings = self.get_settings()
             lvl_info = level_progress(int(prof["xp"]))
-            unlocked_themes = json.loads(prof["unlocked_themes"] or '["arcade_neon","cyber_amber"]')
+            raw_themes = json.loads(prof["unlocked_themes"] or '["arcade_16","famicom"]')
+            unlocked_themes = list(dict.fromkeys([LEGACY_THEME_MAP.get(t, t) for t in raw_themes] + ["arcade_16", "famicom"]))
 
             self._ensure_daily_row(t)
             day = self.conn.execute("SELECT * FROM daily_stats WHERE date=?", (t,)).fetchone()

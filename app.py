@@ -26,7 +26,10 @@ EXPORT_DIR = (
 sys.path.insert(0, str(BASE_DIR))
 
 from database import GrindDatabase, combo_info, level_progress
+from overlays import MiniHudWidget, TrophyPopup
+from quotes import CHILL_QUOTES, IDLE_QUOTES, WORK_QUOTES
 from tracker import Win32Tracker
+from tray import SystemTray
 
 
 class SessionStats:
@@ -96,9 +99,11 @@ class SessionStats:
 class GrindEngine:
     """Coordinates background Win32 polling, idle threshold logic, and DB persistence."""
 
-    def __init__(self, db: GrindDatabase, tracker: Win32Tracker):
+    def __init__(self, db: GrindDatabase, tracker: Win32Tracker, widget: Optional[MiniHudWidget] = None, popup: Optional[TrophyPopup] = None):
         self.db = db
         self.tracker = tracker
+        self.widget = widget
+        self.popup = popup
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -108,10 +113,13 @@ class GrindEngine:
         self.is_idle: bool = False
         self.focus_streak_sec: float = 0.0
         self.last_combo_mult: float = 1.0
-        self.last_level: int = level_progress(int(self.db.get_dashboard_data()["profile"]["total_xp"]))["level"]
+        self.last_level: int = self.db.get_hud_quick_stats()["level"]
         self.last_active_app: Optional[Dict[str, Any]] = None
         self._idle_retro_applied: bool = False
         self._active_buffer: List[Dict[str, Any]] = []
+        self._tick_count: int = 0
+        self._quote_idx: int = 0
+        self._last_quote_swap: float = time.monotonic()
         self.session = SessionStats()
 
         self._live_state: Dict[str, Any] = {}
@@ -161,10 +169,32 @@ class GrindEngine:
                 with self._lock:
                     self._live_state["error"] = str(exc)
 
-            self._stop_event.wait(0.85)
+            self._stop_event.wait(1.0)
+
+    def next_quote(self) -> Dict[str, str]:
+        with self._lock:
+            self._quote_idx += 1
+            self._last_quote_swap = time.monotonic()
+            return self._current_quote_locked()
+
+    def _current_quote_locked(self) -> Dict[str, str]:
+        if not self.work_mode:
+            pool = CHILL_QUOTES
+        elif self.is_idle:
+            pool = IDLE_QUOTES
+        else:
+            pool = WORK_QUOTES
+        speaker, text = pool[self._quote_idx % len(pool)]
+        return {"speaker": speaker, "text": text}
 
     def _tick(self, dt_sec: float, now_ts: float):
+        self._tick_count += 1
+        should_check_ach = (self._tick_count % 5 == 0)
         settings = self.db.get_settings()
+        quote_interval = max(8.0, float(settings.get("quote_interval_sec", 25)))
+        if (time.monotonic() - self._last_quote_swap) >= quote_interval:
+            self._quote_idx += 1
+            self._last_quote_swap = time.monotonic()
         idle_limit = max(3.0, float(settings.get("idle_threshold_sec", 10)))
         monitor_mode = str(settings.get("monitor_mode", "primary_only"))
         primary_dev = str(settings.get("primary_monitor_device", ""))
@@ -320,6 +350,7 @@ class GrindEngine:
                             combo_mult=cinfo["multiplier"],
                             focus_streak_sec=self.focus_streak_sec,
                             now_ts=now_ts,
+                            check_achievements=should_check_ach,
                         )
                         xp_gain = res["xp_gain"]
                         coin_gain = res["coin_gain"]
@@ -339,11 +370,28 @@ class GrindEngine:
 
                         for ach in res["new_achievements"]:
                             self._push_event("achievement", {"achievement": ach})
+                            if self.popup and settings.get("desktop_popups", True):
+                                self.popup.show(
+                                    kicker=f"ACHIEVEMENT UNLOCKED · {ach['rarity']}",
+                                    title=ach["name"],
+                                    subtitle=f"+{ach['xp']} XP  •  +{ach['coins']} GOLD",
+                                    kind="achievement",
+                                    theme=settings.get("active_theme", "arcade_16"),
+                                )
 
-                        cur_lvl = self.db.get_level()
+                        cur_quick = self.db.get_hud_quick_stats()
+                        cur_lvl = cur_quick["level"]
                         if cur_lvl > self.last_level:
                             self.last_level = cur_lvl
                             self._push_event("level_up", {"level": cur_lvl})
+                            if self.popup and settings.get("desktop_popups", True):
+                                self.popup.show(
+                                    kicker="LEVEL UP!",
+                                    title=f"NOW LEVEL {cur_lvl}",
+                                    subtitle=f"RANK: {cur_quick['rank']}",
+                                    kind="level_up",
+                                    theme=settings.get("active_theme", "arcade_16"),
+                                )
 
                     self.last_active_app = {
                         "app_name": app_name,
@@ -352,6 +400,7 @@ class GrindEngine:
                     }
 
             cinfo_now = combo_info(self.focus_streak_sec)
+            quote_now = self._current_quote_locked()
             self._live_state = {
                 "work_mode": self.work_mode,
                 "state": state,  # 'active' | 'idle' | 'chill'
@@ -361,6 +410,7 @@ class GrindEngine:
                 "is_idle": self.is_idle,
                 "xp_tick": round(xp_gain, 2),
                 "combo": cinfo_now,
+                "quote": quote_now,
                 "tracked": {
                     "app_key": app_key,
                     "app_name": app_name,
@@ -388,6 +438,25 @@ class GrindEngine:
                 "monitor_mode": monitor_mode,
                 "session_live": self.session.to_summary(),
             }
+
+            if self.widget and self.widget.is_visible():
+                qs = self.db.get_hud_quick_stats()
+                self.widget.update({
+                    "theme": settings.get("active_theme", "arcade_16"),
+                    "mode": "work" if self.work_mode else "chill",
+                    "app_name": app_name,
+                    "category": cat,
+                    "productive_sec": qs["productive_sec"],
+                    "idle_seconds": idle_sec,
+                    "idle_limit": int(idle_limit),
+                    "is_idle": self.is_idle,
+                    "level": qs["level"],
+                    "xp_progress": qs["progress"],
+                    "combo_mult": cinfo_now["multiplier"],
+                    "monitor_label": mon_label,
+                    "show_quote": bool(settings.get("widget_quotes", True)),
+                    "quote": quote_now["text"],
+                })
 
     def toggle_work_mode(self, target: Optional[bool] = None) -> Dict[str, Any]:
         with self._lock:
@@ -432,11 +501,25 @@ class GrindEngine:
 class GrindAPI:
     """Exposed to JavaScript as `window.pywebview.api`."""
 
-    def __init__(self, db: GrindDatabase, engine: GrindEngine, tracker: Win32Tracker, window_ref: Dict[str, Any]):
+    def __init__(
+        self,
+        db: GrindDatabase,
+        engine: GrindEngine,
+        tracker: Win32Tracker,
+        window_ref: Dict[str, Any],
+        widget: Optional[MiniHudWidget] = None,
+        popup: Optional[TrophyPopup] = None,
+        tray: Optional[SystemTray] = None,
+        quit_cb: Optional[Any] = None,
+    ):
         self.db = db
         self.engine = engine
         self.tracker = tracker
         self.window_ref = window_ref
+        self.widget = widget
+        self.popup = popup
+        self.tray = tray
+        self.quit_cb = quit_cb
 
     def get_state(self) -> Dict[str, Any]:
         dash = self.db.get_dashboard_data()
@@ -449,7 +532,62 @@ class GrindAPI:
 
     def update_settings(self, updates: Dict[str, Any]) -> Dict[str, Any]:
         new_settings = self.db.update_settings(updates or {})
+        if self.widget and "widget_enabled" in (updates or {}):
+            self.widget.set_visible(bool(new_settings.get("widget_enabled")))
+        if self.widget and self.widget.is_visible() and any(k in (updates or {}) for k in ("widget_quotes", "active_theme", "idle_threshold_sec")):
+            self.widget.update({
+                "show_quote": bool(new_settings.get("widget_quotes", True)),
+                "theme": new_settings.get("active_theme", "arcade_16"),
+                "idle_limit": int(new_settings.get("idle_threshold_sec", 10)),
+            })
+        if self.popup and "active_theme" in (updates or {}):
+            self.popup.set_theme(str(new_settings.get("active_theme", "arcade_16")))
         return {"ok": True, "settings": new_settings}
+
+    def toggle_widget(self, target: Optional[bool] = None) -> Dict[str, Any]:
+        cur = bool(self.db.get_settings().get("widget_enabled", False))
+        nxt = (not cur) if target is None else bool(target)
+        self.db.update_settings({"widget_enabled": nxt})
+        if self.widget:
+            self.widget.set_visible(nxt)
+            if nxt:
+                # Immediately push fresh state so it doesn't wait 1s
+                live = self.engine.get_live_state()
+                qs = self.db.get_hud_quick_stats()
+                s = self.db.get_settings()
+                self.widget.update({
+                    "theme": s.get("active_theme", "arcade_16"),
+                    "mode": "work" if self.engine.work_mode else "chill",
+                    "app_name": live.get("tracked", {}).get("app_name", "SCANNING..."),
+                    "category": live.get("tracked", {}).get("category", "neutral"),
+                    "productive_sec": qs["productive_sec"],
+                    "idle_seconds": live.get("idle_seconds", 0.0),
+                    "idle_limit": s.get("idle_threshold_sec", 10),
+                    "is_idle": live.get("is_idle", False),
+                    "level": qs["level"],
+                    "xp_progress": qs["progress"],
+                    "combo_mult": live.get("combo", {}).get("multiplier", 1.0),
+                    "monitor_label": live.get("tracked", {}).get("monitor_label", "MON 1"),
+                    "show_quote": bool(s.get("widget_quotes", True)),
+                    "quote": live.get("quote", {}).get("text", ""),
+                })
+        return {"ok": True, "widget_enabled": nxt}
+
+    def next_quote(self) -> Dict[str, str]:
+        return self.engine.next_quote()
+
+    def test_popup(self) -> Dict[str, Any]:
+        if self.popup:
+            th = str(self.db.get_settings().get("active_theme", "arcade_16"))
+            self.popup.show(
+                kicker="ACHIEVEMENT UNLOCKED · EPIC",
+                title="TEST TROPHY POPUP",
+                subtitle="+250 XP  •  +65 GOLD",
+                kind="achievement",
+                theme=th,
+            )
+            return {"ok": True}
+        return {"ok": False}
 
     def set_app_category(
         self, app_key: str, process_name: str, site_label: str, app_name: str, category: str
@@ -460,8 +598,17 @@ class GrindAPI:
     def claim_quest(self, quest_id: str) -> Dict[str, Any]:
         res = self.db.claim_quest(quest_id)
         if res.get("ok"):
+            settings = self.db.get_settings()
             for ach in res.get("new_achievements", []):
                 self.engine._push_event("achievement", {"achievement": ach})
+                if self.popup and settings.get("desktop_popups", True):
+                    self.popup.show(
+                        kicker=f"ACHIEVEMENT UNLOCKED · {ach['rarity']}",
+                        title=ach["name"],
+                        subtitle=f"+{ach['xp']} XP  •  +{ach['coins']} GOLD",
+                        kind="achievement",
+                        theme=settings.get("active_theme", "arcade_16"),
+                    )
         return res
 
     def redeem_reward(self, reward_id: str) -> Dict[str, Any]:
@@ -500,6 +647,9 @@ class GrindAPI:
         return {"monitors": [m.to_dict() for m in mons]}
 
     def quit_app(self) -> Dict[str, Any]:
+        if self.quit_cb:
+            self.quit_cb()
+            return {"ok": True}
         if self.engine.work_mode:
             summary = self.engine.session.to_summary()
             if summary["productive_sec"] + summary["idle_sec"] + summary["unproductive_sec"] >= 5:
@@ -524,11 +674,82 @@ def main():
             pass
 
     db = GrindDatabase()
+    settings = db.get_settings()
     tracker = Win32Tracker(self_title_marker="GrindOS")
-    engine = GrindEngine(db, tracker)
     window_ref: Dict[str, Any] = {}
-    api = GrindAPI(db, engine, tracker, window_ref)
+    lifecycle = {"force_quit": False, "tray_tip_shown": False}
 
+    init_pos = None
+    if settings.get("widget_x") is not None and settings.get("widget_y") is not None:
+        init_pos = (int(settings["widget_x"]), int(settings["widget_y"]))
+
+    def restore_main():
+        win = window_ref.get("window")
+        if win:
+            try:
+                win.show()
+                win.restore()
+            except Exception:
+                pass
+
+    def on_widget_closed():
+        db.update_settings({"widget_enabled": False})
+
+    def on_widget_moved(x: int, y: int):
+        db.update_settings({"widget_x": int(x), "widget_y": int(y)})
+
+    widget = MiniHudWidget(
+        initial_pos=init_pos,
+        on_close=on_widget_closed,
+        on_open_main=restore_main,
+        on_moved=on_widget_moved,
+    )
+    popup = TrophyPopup()
+    popup.set_theme(str(settings.get("active_theme", "arcade_16")))
+    widget.set_visible(bool(settings.get("widget_enabled", False)))
+
+    engine = GrindEngine(db, tracker, widget=widget, popup=popup)
+
+    def full_quit():
+        lifecycle["force_quit"] = True
+        if engine.work_mode:
+            summary = engine.session.to_summary()
+            if summary["productive_sec"] + summary["idle_sec"] + summary["unproductive_sec"] >= 5:
+                db.complete_session(summary)
+        engine.stop()
+        widget.stop()
+        popup.stop()
+        tray.stop()
+        win = window_ref.get("window")
+        if win:
+            try:
+                win.destroy()
+            except Exception:
+                os._exit(0)
+
+    def toggle_widget_from_tray():
+        cur = bool(db.get_settings().get("widget_enabled", False))
+        nxt = not cur
+        db.update_settings({"widget_enabled": nxt})
+        widget.set_visible(nxt)
+
+    tray = SystemTray(
+        icon_path=str(icon_path) if icon_path.exists() else "",
+        on_open=restore_main,
+        on_toggle_widget=toggle_widget_from_tray,
+        on_toggle_mode=lambda: engine.toggle_work_mode(None),
+        on_quit=full_quit,
+        get_status=lambda: {
+            "work_mode": engine.work_mode,
+            "widget_enabled": bool(db.get_settings().get("widget_enabled", False)),
+        },
+    )
+
+    api = GrindAPI(db, engine, tracker, window_ref, widget=widget, popup=popup, tray=tray, quit_cb=full_quit)
+
+    widget.start()
+    popup.start()
+    tray.start()
     engine.start()
 
     ui_path = BUNDLE_DIR / "ui" / "index.html"
@@ -537,19 +758,28 @@ def main():
         url=ui_path.as_uri(),
         js_api=api,
         width=1280,
-        height=820,
+        height=840,
         min_size=(960, 640),
-        background_color="#0d0f1a",
+        background_color="#10141f",
         text_select=False,
     )
     window_ref["window"] = window
 
     def on_closing():
-        if engine.work_mode:
-            summary = engine.session.to_summary()
-            if summary["productive_sec"] + summary["idle_sec"] + summary["unproductive_sec"] >= 5:
-                db.complete_session(summary)
-        engine.stop()
+        if lifecycle["force_quit"]:
+            return True
+        # Spotify-style close-to-tray!
+        if bool(db.get_settings().get("close_to_tray", True)):
+            try:
+                window.hide()
+                if not lifecycle["tray_tip_shown"]:
+                    lifecycle["tray_tip_shown"] = True
+                    tray.notify("GrindOS is still tracking!", "Running in your system tray. Right-click the icon to Quit.")
+            except Exception:
+                pass
+            return False
+        full_quit()
+        return True
 
     window.events.closing += on_closing
 
