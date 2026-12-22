@@ -222,7 +222,8 @@ class PetOverlay:
             "is_idle": False,
             "combo_mult": 1.0,
             "roam_pct": 20,
-            "sound_enabled": True,
+            "pet_sound_enabled": True,
+            "pet_volume": 75,
         }
         self._visible = False
         self._ambient_cooldown = random.randint(170, 320)  # ~21-40s
@@ -241,11 +242,12 @@ class PetOverlay:
         self._facing = 1
         self._frame = 0
 
-        # Dynamic poses: 'walk' | 'sit' | 'loaf' | 'stretch' | 'belly_up' | 'nap'
+        # Dynamic poses: 'walk' | 'sit' | 'loaf' | 'stretch' | 'belly_up' | 'nap' | 'bleeh' | 'spin'
         self._pose = "sit"
         self._pose_timer = 30
         self._action = "none"  # 'none' | 'pet' | 'snack' | 'rub'
         self._action_ticks = 0
+        self._spin_total = 24
         self._particles: List[Dict[str, Any]] = []
         self._dragging = False
         self._drag_off = (0, 0)
@@ -273,8 +275,10 @@ class PetOverlay:
     def update(self, payload: Dict[str, Any]):
         with self._lock:
             self._state.update(payload)
-            if "sound_enabled" in payload:
-                self.sfx.enabled = bool(payload["sound_enabled"])
+            if "pet_sound_enabled" in payload:
+                self.sfx.enabled = bool(payload["pet_sound_enabled"])
+            if "pet_volume" in payload:
+                self.sfx.volume = int(payload["pet_volume"])
 
     def _spawn_fx(self, kind: str, count: int = 5):
         for _ in range(count):
@@ -292,22 +296,27 @@ class PetOverlay:
         self._action = action
         self.sfx.play_for(species, action)
         if species == "kuromi":
-            # Kuromi-specific playful gestures (NO animal pet/belly-rub/feed!)
+            # Kuromi-specific playful gestures:
+            #   single-click (pet)   -> hello.wav + happy smile & wave
+            #   double-click (snack) -> bleeh.wav + cute trolling tongue out!
+            #   mouse wheel (rub)    -> tuturu.wav + 360° ballet pirouette spin!
             if action == "pet":
                 self._action_ticks = 18
                 self._pose = "sit"
-                self._pose_timer = 32
+                self._pose_timer = 30
                 self._spawn_fx("heart", 4)
             elif action == "snack":
-                self._action_ticks = 30
-                self._pose = "dance"
-                self._pose_timer = 34
-                self._spawn_fx("note", 5)
-            elif action == "rub":
-                self._action_ticks = 24
-                self._pose = "wink"
+                self._action_ticks = 28
+                self._pose = "bleeh"
                 self._pose_timer = 28
+                self._spawn_fx("sparkle", 5)
+            elif action == "rub":
+                self._spin_total = 24
+                self._action_ticks = 24
+                self._pose = "spin"
+                self._pose_timer = 26
                 self._spawn_fx("sparkle", 6)
+                self._spawn_fx("note", 4)
         else:
             if action == "pet":
                 self._action_ticks = 16
@@ -459,8 +468,8 @@ class PetOverlay:
             px(10, 15, 2, 2, CREAM); px(14, 15, 2, 2, CREAM); px(18, 15, 2, 2, CREAM)
             px(18, 17, 3, 4, RED)
 
-    def _draw_kuromi(self, hdc, ox: int, oy: int, flip: bool, st: dict):
-        """Adorable high-res pixel-art KUROMI with jester hood, lilac skull & devil tail!"""
+    def _draw_kuromi_sprite(self, hdc, ox: int, oy: int, flip: bool, st: dict, back_view: bool = False, ballet: bool = False):
+        """Draw crisp pixel-art KUROMI (front view w/ bleeh tongue, or back view for 360° ballet spin!)."""
         px = lambda gx, gy, gw, gh, col: self._px(hdc, ox, oy, gx, gy, gw, gh, col, flip, 32)
         f = self._frame
         pose = self._pose
@@ -469,27 +478,50 @@ class PetOverlay:
         lilac = rgb("#d896ff")
         kpink = rgb("#ff85c0")
         eye_c = rgb("#1a1426")
+        is_bleeh = (pose == "bleeh" or self._action == "snack")
         blink = (f % 18 == 0) or st.get("is_idle") or (pose == "nap")
-        dance_sw = (2 if (f % 4 < 2) else -2) if pose == "dance" else 0
-        dance_hop = -4 if (pose == "dance" and f % 2 == 0) else 0
+        dance_sw = (2 if (f % 4 < 2) else -2) if pose in ("dance", "bleeh") else 0
+        dance_hop = -4 if (pose == "dance" and f % 2 == 0) else (-2 if (is_bleeh and f % 3 == 0) else 0)
         oy_b = oy + dance_hop
 
-        # Pointed mischievous devil tail
+        # Pointed mischievous devil tail (front shows off to side; back shows centered!)
         tw = 1 if (f % 4 < 2) else -1
-        self._px(hdc, ox, oy_b, 21, 17, 4, 2, hood, flip, 32)
-        self._px(hdc, ox, oy_b, 24, 14 + tw, 2, 4, hood, flip, 32)
-        self._px(hdc, ox, oy_b, 23, 12 + tw, 4, 2, hood, flip, 32)
+        if not back_view:
+            self._px(hdc, ox, oy_b, 21, 17, 4, 2, hood, flip, 32)
+            self._px(hdc, ox, oy_b, 24, 14 + tw, 2, 4, hood, flip, 32)
+            self._px(hdc, ox, oy_b, 23, 12 + tw, 4, 2, hood, flip, 32)
 
-        # Jester hood ear-flaps (bounce happily during dance!)
-        eb = 1 if (pose == "dance" and f % 4 < 2) else 0
+        # Jester hood ear-flaps (bounce happily during dance/ballet!)
+        eb = 1 if (pose in ("dance", "spin", "bleeh") and f % 4 < 2) else 0
         # Left jester ear + bobble
         px(5, 3 - eb, 5, 6, hood); px(3, 1 - eb, 4, 4, hood); px(1, 0 - eb, 3, 3, lilac)
         # Right jester ear + bobble
         px(20, 3 + eb, 5, 6, hood); px(23, 1 + eb, 4, 4, hood); px(26, 0 + eb, 3, 3, lilac)
 
-        # Round jester hood framing snow-white face
+        # Round jester hood
         px(7, 5, 16, 11, hood); px(5, 7, 20, 8, hood)
         px(9, 6, 12, 1, hood_hi)
+
+        if back_view:
+            # Back of Kuromi's cute black hood + lavender seam + body + centered devil tail!
+            px(7, 9, 16, 6, hood)
+            px(10, 8, 10, 1, hood_hi)
+            # Cute white back of head/body + lavender jester collar!
+            px(10, 15, 10, 7, WHITE); px(9, 16, 12, 5, WHITE)
+            px(8, 15, 14, 2, lilac)
+            px(10, 17, 2, 1, lilac); px(14, 17, 2, 1, lilac); px(18, 17, 2, 1, lilac)
+            # Graceful raised ballet arms
+            px(7, 10, 2, 6, WHITE); px(21, 10, 2, 6, WHITE)
+            px(9, 7, 3, 3, WHITE); px(18, 7, 3, 3, WHITE)
+            # Centered devil tail wagging in the back!
+            self._px(hdc, ox, oy_b, 14, 18, 3, 3, hood, flip, 32)
+            self._px(hdc, ox, oy_b, 14 + tw, 16, 2, 3, hood, flip, 32)
+            self._px(hdc, ox, oy_b, 13 + tw, 14, 4, 2, hood, flip, 32)
+            # Tippy-toe ballet feet!
+            px(11, 21, 3, 2, WHITE); px(16, 21, 3, 2, WHITE)
+            self._draw_head_clothes(hdc, ox, oy_b, flip, st.get("cloth", ""))
+            return
+
         # Iconic pastel lilac/pink skull emblem on forehead!
         px(13, 6, 4, 3, kpink); px(14, 9, 2, 1, kpink)
         px(13, 7, 1, 1, hood); px(16, 7, 1, 1, hood)
@@ -498,32 +530,50 @@ class PetOverlay:
         px(8, 9, 14, 6, WHITE); px(7, 10, 16, 4, WHITE)
         px(8, 12, 2, 1, PINK_SOFT); px(20, 12, 2, 1, PINK_SOFT)  # blush!
 
-        # Expressive eyes (wink / dance ^^ / sparkly cheeky!)
-        if pose == "wink" or self._action == "rub":
-            # Cute cheeky wink!
-            px(9, 10, 3, 3, eye_c); px(9, 10, 1, 1, WHITE)
-            px(18, 11, 1, 1, eye_c); px(19, 10, 2, 1, eye_c); px(21, 11, 1, 1, eye_c)
-        elif pose == "dance" or self._action in ("pet", "snack"):
+        # Expressive eyes (bleeh trolling wink / ballet ^^ / smile / cheeky!)
+        if is_bleeh:
+            # Classic cute trolling face: left eye bright & cheeky, right eye squeezed shut '>'!
+            px(9, 10, 3, 3, eye_c); px(9, 10, 1, 1, WHITE); px(11, 12, 1, 1, lilac)
+            px(18, 10, 2, 1, eye_c); px(19, 11, 2, 1, eye_c); px(18, 12, 2, 1, eye_c)
+        elif ballet or pose == "dance" or self._action == "pet":
             px(9, 11, 1, 1, eye_c); px(10, 10, 1, 1, eye_c); px(11, 11, 1, 1, eye_c)
             px(18, 11, 1, 1, eye_c); px(19, 10, 1, 1, eye_c); px(20, 11, 1, 1, eye_c)
+        elif pose == "wink":
+            px(9, 10, 3, 3, eye_c); px(9, 10, 1, 1, WHITE)
+            px(18, 11, 1, 1, eye_c); px(19, 10, 2, 1, eye_c); px(21, 11, 1, 1, eye_c)
         elif blink:
             px(9, 11, 3, 1, eye_c); px(18, 11, 3, 1, eye_c)
         else:
             px(9, 10, 3, 3, eye_c); px(9, 10, 1, 1, WHITE); px(11, 12, 1, 1, lilac)
             px(18, 10, 3, 3, eye_c); px(18, 10, 1, 1, WHITE); px(20, 12, 1, 1, lilac)
 
-        # Cheeky cute little smile!
-        px(13, 13, 4, 1, kpink)
-        if self._action in ("pet", "snack") or pose == "dance":
-            px(14, 13, 2, 2, kpink)
+        # Mouth (BLEEH sticking-out pink tongue vs cute smile!)
+        if is_bleeh:
+            px(12, 13, 6, 1, eye_c)      # cheeky grin line
+            px(14, 13, 3, 2, kpink)      # bright pink tongue sticking out!
+            px(15, 14, 1, 1, PINK_SOFT)  # wet highlight on tongue!
+            px(14, 15, 3, 1, kpink)      # rounded tongue tip hanging down!
+            px(15, 16, 1, 1, kpink)
+        else:
+            px(13, 13, 4, 1, kpink)
+            if self._action == "pet" or pose == "dance" or ballet:
+                px(14, 13, 2, 2, kpink)
 
         # Cute white body + lavender jester collar!
         px(10, 15, 10, 7, WHITE); px(9, 16, 12, 5, WHITE)
         px(8, 15, 14, 2, lilac)  # jagged jester collar!
         px(9, 17, 2, 1, lilac); px(14, 17, 2, 1, lilac); px(19, 17, 2, 1, lilac)
 
-        # Little dancing waving arms!
-        if pose == "dance":
+        # Little arms (ballet crown / bleeh cheeky pose / dancing / waving!)
+        if ballet:
+            px(7, 10, 2, 6, WHITE); px(21, 10, 2, 6, WHITE)
+            px(9, 7, 3, 3, WHITE); px(18, 7, 3, 3, WHITE)
+        elif is_bleeh:
+            # Playful cheeky arms raised near cheeks!
+            wob = 1 if (f % 4 < 2) else 0
+            px(5, 13 + wob, 3, 3, WHITE)
+            px(22, 13 - wob, 3, 3, WHITE)
+        elif pose == "dance":
             px(5 + (1 if dance_sw > 0 else 0), 13, 4, 3, WHITE)
             px(21 + (1 if dance_sw < 0 else 0), 13, 4, 3, WHITE)
         elif self._action == "pet":
@@ -531,13 +581,59 @@ class PetOverlay:
         else:
             px(7, 17, 2, 3, WHITE); px(21, 17, 2, 3, WHITE)
 
-        # Cute feet
-        fl = 1 if (pose in ("walk", "dance") and f % 4 == 0) else 0
-        fr = 1 if (pose in ("walk", "dance") and f % 4 == 2) else 0
-        px(10, 21 - fl, 3, 2, WHITE)
-        px(17, 21 - fr, 3, 2, WHITE)
+        # Cute feet (tippy-toe during ballet spin!)
+        if ballet:
+            px(11, 21, 3, 2, WHITE)
+            px(16, 21, 3, 2, WHITE)
+        else:
+            fl = 1 if (pose in ("walk", "dance") and f % 4 == 0) else 0
+            fr = 1 if (pose in ("walk", "dance") and f % 4 == 2) else 0
+            px(10, 21 - fl, 3, 2, WHITE)
+            px(17, 21 - fr, 3, 2, WHITE)
 
         self._draw_head_clothes(hdc, ox, oy_b, flip, st.get("cloth", ""))
+
+    def _draw_kuromi(self, hdc, ox: int, oy: int, flip: bool, st: dict):
+        """Render Kuromi normally OR with a crisp 360° ballet pirouette spin!"""
+        if self._pose != "spin" or self._action_ticks <= 0:
+            self._draw_kuromi_sprite(hdc, ox, oy, flip, st, back_view=False, ballet=False)
+            return
+
+        total = max(1, self._spin_total)
+        progress = 1.0 - (self._action_ticks / float(total))  # 0.0 -> 1.0
+        angle = progress * 2.0 * math.pi  # full 360° turn!
+        c_ang = math.cos(angle)
+        show_back = c_ang < 0.0
+        width_scale = max(0.14, abs(c_ang))
+        # Graceful ballet pirouette lift!
+        lift = int(math.sin(progress * math.pi) * 18.0)
+
+        # Render full sprite to a small temporary offscreen bitmap (chroma-filled)
+        sw = 32 * self.CELL  # 128px
+        sh = 28 * self.CELL  # 112px
+        tmp_dc = gdi32.CreateCompatibleDC(hdc)
+        tmp_bmp = gdi32.CreateCompatibleBitmap(hdc, sw, sh)
+        old_tmp = gdi32.SelectObject(tmp_dc, tmp_bmp)
+        _fill(tmp_dc, 0, 0, sw, sh, CHROMA)
+        self._draw_kuromi_sprite(tmp_dc, 0, 4, flip if not show_back else not flip, st, back_view=show_back, ballet=True)
+
+        dst_w = max(12, int(sw * width_scale))
+        dst_x = ox + (sw - dst_w) // 2
+        dst_y = oy - lift
+        gdi32.StretchBlt(hdc, dst_x, dst_y, dst_w, sh, tmp_dc, 0, 0, sw, sh, 0x00CC0020)
+
+        # Orbiting golden ballet sparkles around her spinning skirt!
+        for k in range(3):
+            a = angle + k * (2.0 * math.pi / 3.0)
+            sx = ox + sw // 2 + int(math.cos(a) * 52)
+            sy = oy + 52 - lift + int(math.sin(a) * 14)
+            col = GOLD if k != 1 else rgb("#d896ff")
+            _fill(hdc, sx + 2, sy, 2, 6, col)
+            _fill(hdc, sx, sy + 2, 6, 2, col)
+
+        gdi32.SelectObject(tmp_dc, old_tmp)
+        gdi32.DeleteObject(tmp_bmp)
+        gdi32.DeleteDC(tmp_dc)
 
     def _draw_pet(self, hdc, ox: int, oy: int, flip: bool, st: dict):
         species = st.get("species", "cat")
@@ -707,7 +803,7 @@ class PetOverlay:
             tx = 152 if not flip else 12
             self._draw_toy(mem, tx, 114, toy)
 
-        if self._action == "snack" and self._action_ticks > 6:
+        if self._action == "snack" and self._action_ticks > 6 and st.get("species") != "kuromi":
             sy = 78 - int((self._action_ticks - 6) * 2.2)
             sx = 82
             _fill(mem, sx, sy, 18, 18, OUT_WARM)
@@ -745,10 +841,11 @@ class PetOverlay:
         # Gentle cute ambient sounds & sleepy snores!
         if self._action == "none":
             if is_idle or self._pose == "nap":
-                self._snore_cooldown -= 1
-                if self._snore_cooldown <= 0:
-                    self.sfx.play_for(species, "snore")
-                    self._snore_cooldown = random.randint(85, 130)
+                if self.sfx.has_sound(species, "snore"):
+                    self._snore_cooldown -= 1
+                    if self._snore_cooldown <= 0:
+                        self.sfx.play_for(species, "snore")
+                        self._snore_cooldown = random.randint(85, 130)
             else:
                 self._ambient_cooldown -= 1
                 if self._ambient_cooldown <= 0:

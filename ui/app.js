@@ -554,6 +554,11 @@ function syncConfigForm(d) {
   document.querySelectorAll(".preset-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.sec) === idleVal));
   document.getElementById("cfg-widget").checked = Boolean(s.widget_enabled);
   document.getElementById("cfg-pet-enabled").checked = Boolean(s.pet_enabled !== false);
+  const petSndEl = document.getElementById("cfg-pet-sound");
+  if (petSndEl) petSndEl.checked = Boolean(s.pet_sound_enabled !== false);
+  const petVol = Number(s.pet_volume ?? 75);
+  const petVolReadout = document.getElementById("cfg-pet-vol-readout");
+  if (petVolReadout) petVolReadout.textContent = `${petVol}%`;
   document.getElementById("cfg-pet-species").value = (d.pet && d.pet.species) || s.pet_species || "cat";
   document.getElementById("cfg-roam-readout").textContent = `${s.pet_roam_pct ?? 20}%`;
   const texCfg = document.getElementById("texture-pills-cfg");
@@ -596,6 +601,8 @@ function syncConfigForm(d) {
   document.getElementById("cfg-goal-slider").value = s.daily_goal_minutes || 180;
   document.getElementById("cfg-goal-input").value = s.daily_goal_minutes || 180;
   document.getElementById("cfg-sound").checked = Boolean(s.sound_enabled);
+  const petVolSlider = document.getElementById("cfg-pet-vol-slider");
+  if (petVolSlider) petVolSlider.value = s.pet_volume ?? 75;
   document.getElementById("cfg-scanlines").checked = Boolean(s.scanlines_enabled);
   document.getElementById("cfg-start-work").checked = Boolean(s.start_in_work_mode);
   document.getElementById("cfg-notifs").checked = Boolean(s.notifications_enabled);
@@ -827,6 +834,15 @@ function bindEvents() {
 
   document.getElementById("cfg-retro-idle").addEventListener("change", (e) => saveSetting({ retroactive_idle: e.target.checked }));
   document.getElementById("cfg-pet-enabled").addEventListener("change", (e) => callApi("toggle_pet", e.target.checked).then(poll));
+  document.getElementById("cfg-pet-sound").addEventListener("change", (e) => saveSetting({ pet_sound_enabled: e.target.checked }, e.target.checked ? "Pet sounds ON" : "Pet sounds MUTED"));
+  document.getElementById("cfg-pet-vol-slider").addEventListener("input", (e) => {
+    document.getElementById("cfg-pet-vol-readout").textContent = `${e.target.value}%`;
+  });
+  document.getElementById("cfg-pet-vol-slider").addEventListener("change", (e) => {
+    const v = Number(e.target.value);
+    saveSetting({ pet_volume: v }, `Pet volume: ${v}%`);
+  });
+  document.getElementById("btn-test-pet-sfx").addEventListener("click", () => callApi("test_pet_sound", "pet"));
   document.getElementById("cfg-roam-slider").addEventListener("input", (e) => {
     document.getElementById("cfg-roam-readout").textContent = `${e.target.value}%`;
   });

@@ -77,6 +77,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "primary_monitor_device": "",      # Empty = auto-detect Windows Primary Monitor (Monitor 1)
     "retroactive_idle": True,          # Reclassify the N idle seconds as unproductive when idle triggers
     "sound_enabled": True,             # Retro Web Audio SFX
+    "pet_sound_enabled": True,         # Independent mute toggle for roaming pet audio
+    "pet_volume": 75,                  # Pet audio volume (0..100%)
     "scanlines_enabled": False,        # Optional subtle CRT scanline lines (off by default for crisp pixels)
     "active_theme": "pastel_pop",      # Active solid retro palette ID
     "texture_pack": "polka",           # 'none' | 'polka' | 'checker' | 'stripes' | 'grid' | 'scanline'
@@ -616,6 +618,11 @@ class GrindDatabase:
                     v = int(v) if v is not None else None
                 elif k == "pet_roam_pct":
                     v = max(0, min(100, int(round(float(v or 20)))))
+                elif k == "pet_volume":
+                    try:
+                        v = max(0, min(100, int(round(float(v)))))
+                    except Exception:
+                        v = 75
                 elif k in ("pet_anchor_x", "pet_anchor_y"):
                     v = int(v) if v is not None else None
                 elif k == "widget_w":

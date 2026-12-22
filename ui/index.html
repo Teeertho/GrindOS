@@ -21,7 +21,7 @@
           <span class="status-led" id="status-led"></span>
           <span class="pixel brand-name">GRIND<span class="c-accent">OS</span></span>
         </div>
-        <span class="rom-tag mono">v1.6.2</span>
+        <span class="rom-tag mono">v1.6.3</span>
       </div>
 
       <div class="hud-stats">
@@ -435,9 +435,20 @@
             </div>
             <div class="box-pad cfg-stack">
               <label class="toggle-row">
-                <div><div class="toggle-title">Roaming Desktop Pet Mascot</div><div class="toggle-desc">Cute separate cat / Shiro walking on your screen (click=pet, dblclick=snack, scroll=belly rub!).</div></div>
+                <div><div class="toggle-title">Roaming Desktop Pet Mascot</div><div class="toggle-desc">Cute separate cat / Shiro / Kuromi on your screen (click / dblclick / scroll!).</div></div>
                 <input type="checkbox" id="cfg-pet-enabled" class="retro-switch" />
               </label>
+              <label class="toggle-row">
+                <div><div class="toggle-title">Pet Sounds (Mute / Unmute)</div><div class="toggle-desc">Toggle pet voice clips independently from 8-bit UI chimes.</div></div>
+                <input type="checkbox" id="cfg-pet-sound" class="retro-switch" />
+              </label>
+              <div class="field-group">
+                <label class="field-label">PET SOUND VOLUME: <strong id="cfg-pet-vol-readout">75%</strong></label>
+                <div class="slider-row">
+                  <input type="range" id="cfg-pet-vol-slider" min="0" max="100" step="5" value="75" class="retro-slider" />
+                  <button class="arc-btn btn-mini" id="btn-test-pet-sfx">TEST</button>
+                </div>
+              </div>
               <div class="field-group">
                 <label class="field-label">PET PLAY AREA RADIUS (% OF SCREEN WIDTH): <strong id="cfg-roam-readout">20%</strong></label>
                 <input type="range" id="cfg-roam-slider" min="0" max="100" step="5" value="20" class="retro-slider" />

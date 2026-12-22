@@ -483,7 +483,8 @@ class GrindEngine:
                     "is_idle": self.is_idle,
                     "combo_mult": cinfo_now["multiplier"],
                     "roam_pct": int(settings.get("pet_roam_pct", 20)),
-                    "sound_enabled": bool(settings.get("sound_enabled", True)),
+                    "pet_sound_enabled": bool(settings.get("pet_sound_enabled", True)),
+                    "pet_volume": int(settings.get("pet_volume", 75)),
                 })
 
     def toggle_work_mode(self, target: Optional[bool] = None) -> Dict[str, Any]:
@@ -574,18 +575,32 @@ class GrindAPI:
             })
         if self.popup and "active_theme" in (updates or {}):
             self.popup.set_theme(str(new_settings.get("active_theme", "pastel_pop")))
-        if self.pet and any(k in (updates or {}) for k in ("pet_enabled", "pet_species", "pet_equipped_cloth", "pet_equipped_toy", "pet_roam_pct", "active_theme", "sound_enabled")):
+        if self.pet and any(k in (updates or {}) for k in ("pet_enabled", "pet_species", "pet_equipped_cloth", "pet_equipped_toy", "pet_roam_pct", "active_theme", "pet_sound_enabled", "pet_volume")):
             ps = self.db.get_pet_state()
             self.pet.update({
                 "species": ps["species"],
                 "cloth": ps["equipped_cloth"],
                 "toy": ps["equipped_toy"],
                 "roam_pct": int(new_settings.get("pet_roam_pct", 20)),
-                "sound_enabled": bool(new_settings.get("sound_enabled", True)),
+                "pet_sound_enabled": bool(new_settings.get("pet_sound_enabled", True)),
+                "pet_volume": int(new_settings.get("pet_volume", 75)),
             })
             if "pet_enabled" in (updates or {}):
                 self.pet.set_visible(bool(new_settings.get("pet_enabled", True)))
         return {"ok": True, "settings": new_settings}
+
+    def test_pet_sound(self, event: str = "pet") -> Dict[str, Any]:
+        ps = self.db.get_pet_state()
+        s = self.db.get_settings()
+        if self.pet:
+            prev_en = self.pet.sfx.enabled
+            prev_vol = self.pet.sfx.volume
+            self.pet.sfx.enabled = True
+            self.pet.sfx.volume = int(s.get("pet_volume", 75))
+            self.pet.sfx.play_for(ps["species"], event if event in ("pet", "snack", "rub", "ambient") else "pet")
+            self.pet.sfx.enabled = prev_en
+            self.pet.sfx.volume = prev_vol
+        return {"ok": True}
 
     def toggle_pet(self, target: Optional[bool] = None) -> Dict[str, Any]:
         cur = bool(self.db.get_settings().get("pet_enabled", True))
@@ -858,7 +873,8 @@ def main():
         "cloth": ps_init["equipped_cloth"],
         "toy": ps_init["equipped_toy"],
         "roam_pct": int(settings.get("pet_roam_pct", 20)),
-        "sound_enabled": bool(settings.get("sound_enabled", True)),
+        "pet_sound_enabled": bool(settings.get("pet_sound_enabled", True)),
+        "pet_volume": int(settings.get("pet_volume", 75)),
     })
     pet.set_visible(bool(settings.get("pet_enabled", True)))
 
