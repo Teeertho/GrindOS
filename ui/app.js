@@ -167,11 +167,7 @@ function applyPanelVisibility(settings) {
   document.getElementById("panel-radar").classList.toggle("hidden", !showRadar);
   document.getElementById("panel-top-apps").classList.toggle("hidden", !showTop);
 
-  const bg = document.getElementById("bottom-grid");
-  bg.classList.toggle("single", (showRadar && !showTop) || (!showRadar && showTop));
-  bg.classList.toggle("hidden", !showRadar && !showTop);
-
-  document.querySelectorAll(".chip-tgl").forEach((b) => {
+  document.querySelectorAll(".chip-tgl[data-panel]").forEach((b) => {
     b.classList.toggle("active", settings[b.dataset.panel] !== false);
   });
   document.getElementById("panel-toggles").classList.toggle("hidden", state.activeTab !== "hud");
@@ -196,6 +192,7 @@ function renderAll(d) {
   const { settings, profile, live } = d;
 
   document.documentElement.setAttribute("data-theme", settings.active_theme || "pastel_pop");
+  document.documentElement.setAttribute("data-texture", settings.texture_pack || "polka");
   applyCustomColors(settings);
   state.soundEnabled = Boolean(settings.sound_enabled);
   document.getElementById("sound-icon").textContent = state.soundEnabled ? "SFX" : "MUTE";
@@ -454,9 +451,30 @@ function renderQuestsTab(d) {
 
 function renderShopTab(d) {
   const coins = d.profile.coins || 0;
-  const pet = d.pet || { happiness: 80, owned_items: [], equipped_cloth: "", equipped_toy: "", species: "cat" };
-  const pName = pet.species === "shiro" ? "SHIRO THE DOG" : "MOCHI THE CAT";
+  const pet = d.pet || { happiness: 80, owned_items: [], unlocked_species: ["cat"], equipped_cloth: "", equipped_toy: "", species: "cat" };
+  const nameMap = { cat: "MOCHI THE KITTEN", shiro: "SHIRO THE PUP", kuro: "KURO THE KITTEN" };
+  const pName = nameMap[pet.species] || "MOCHI THE KITTEN";
   document.getElementById("pet-shop-title").textContent = `${pName} // HAPPINESS: ${pet.happiness}% · ${pet.pets_count || 0} PETS · ${pet.snacks_count || 0} SNACKS`;
+
+  // Unlockable Pet Species Grid
+  const unlockedSp = pet.unlocked_species || ["cat"];
+  document.getElementById("pet-species-grid").innerHTML = (d.pet_species_catalog || []).map((sp) => {
+    const isOwned = unlockedSp.includes(sp.id);
+    const isAct = pet.species === sp.id;
+    return `<div class="pet-item-card ${isAct ? "equipped" : ""}">
+      <div class="pet-swatch" style="background:${sp.swatch}"></div>
+      <strong style="font-size:15px">${esc(sp.name)}</strong>
+      <div class="c-muted" style="font-size:12px;flex:1">${esc(sp.desc)}</div>
+      <div class="reward-foot">
+        <span class="reward-cost mono">${isOwned ? "UNLOCKED" : `${sp.cost} G / LV.${sp.unlock_level}`}</span>
+        <button class="arc-btn btn-primary btn-mini btn-pet-species" data-sp="${sp.id}" ${(!isOwned && coins < sp.cost) ? "disabled" : ""}>${isAct ? "ACTIVE" : isOwned ? "USE" : "UNLOCK"}</button>
+      </div>
+    </div>`;
+  }).join("");
+
+  // Texture packs in Shop
+  const texHtml = (d.textures || []).map((tx) => `<button class="arc-btn btn-mini tex-btn ${d.settings.texture_pack === tx.id ? "active" : ""}" data-tex="${tx.id}">${tx.name}</button>`).join("");
+  document.getElementById("texture-pills-shop").innerHTML = texHtml;
 
   const owned = pet.owned_items || [];
   document.getElementById("pet-shop-grid").innerHTML = (d.pet_shop || []).map((item) => {
@@ -526,7 +544,16 @@ function syncConfigForm(d) {
   document.querySelectorAll(".preset-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.sec) === idleVal));
   document.getElementById("cfg-widget").checked = Boolean(s.widget_enabled);
   document.getElementById("cfg-pet-enabled").checked = Boolean(s.pet_enabled !== false);
-  document.getElementById("cfg-pet-species").value = s.pet_species || "auto";
+  document.getElementById("cfg-pet-species").value = (d.pet && d.pet.species) || s.pet_species || "cat";
+  document.getElementById("cfg-roam-readout").textContent = `${s.pet_roam_pct ?? 20}%`;
+  const texCfg = document.getElementById("texture-pills-cfg");
+  if (texCfg) texCfg.innerHTML = (d.textures || []).map((tx) => `<button class="arc-btn btn-mini tex-btn ${s.texture_pack === tx.id ? "active" : ""}" data-tex="${tx.id}">${tx.name}</button>`).join("");
+
+  // Developer Mode UI state
+  const isDev = Boolean(s.dev_mode);
+  document.getElementById("dev-status-badge").textContent = isDev ? "UNLOCKED" : "LOCKED";
+  document.getElementById("dev-locked-view").classList.toggle("hidden", isDev);
+  document.getElementById("dev-unlocked-view").classList.toggle("hidden", !isDev);
 
   const monSel = document.getElementById("cfg-primary-monitor");
   const mons = (d.live && d.live.monitors) || [];
@@ -554,6 +581,7 @@ function syncConfigForm(d) {
   document.getElementById("cfg-scanlines").checked = Boolean(s.scanlines_enabled);
   document.getElementById("cfg-start-work").checked = Boolean(s.start_in_work_mode);
   document.getElementById("cfg-notifs").checked = Boolean(s.notifications_enabled);
+  document.getElementById("cfg-roam-slider").value = s.pet_roam_pct ?? 20;
   const cc = s.custom_colors || {};
   ["bg", "bg2", "panel", "header", "accent", "text", "good", "gold"].forEach((k) => {
     const el = document.getElementById(`clr-${k}`);
@@ -597,13 +625,19 @@ function bindEvents() {
   });
 
   // Hideable panel chips & close X buttons
-  document.querySelectorAll(".chip-tgl").forEach((btn) => {
+  document.querySelectorAll(".chip-tgl[data-panel]").forEach((btn) => {
     btn.addEventListener("click", () => {
       SFX.click();
       const key = btn.dataset.panel;
       const cur = state.data && state.data.settings ? state.data.settings[key] !== false : true;
       saveSetting({ [key]: !cur });
     });
+  });
+  document.getElementById("btn-reset-layout").addEventListener("click", () => {
+    localStorage.removeItem("grindos_board_order");
+    localStorage.removeItem("grindos_board_sizes");
+    localStorage.removeItem("grindos_tab_size");
+    location.reload();
   });
   document.querySelectorAll("[data-hide-panel]").forEach((btn) => {
     btn.addEventListener("click", () => { SFX.click(); saveSetting({ [btn.dataset.hidePanel]: false }); });
@@ -711,6 +745,26 @@ function bindEvents() {
     if (res && res.ok) { SFX.click(); e.target.reset(); document.getElementById("rw-cost").value = 50; poll(); }
   });
 
+  document.getElementById("pet-species-grid").addEventListener("click", async (e) => {
+    const btn = e.target.closest(".btn-pet-species"); if (!btn || btn.disabled) return;
+    const res = await callApi("unlock_or_equip_pet_species", btn.dataset.sp);
+    if (res && res.ok) {
+      SFX.coin();
+      showToast({ kicker: "PET", title: `${res.action === "unlocked" ? "Unlocked" : "Equipped"} ${res.pet.name}!`, kind: "achievement" });
+      poll();
+    } else if (res) { SFX.idle(); showToast({ kicker: "LOCKED", title: res.error, kind: "idle" }); }
+  });
+
+  // Texture packs (delegated for both Shop and Options!)
+  document.body.addEventListener("click", async (e) => {
+    const btn = e.target.closest(".tex-btn");
+    if (!btn) return;
+    SFX.click();
+    document.documentElement.setAttribute("data-texture", btn.dataset.tex);
+    await saveSetting({ texture_pack: btn.dataset.tex }, `Texture: ${btn.textContent}`);
+    poll();
+  });
+
   document.getElementById("pet-shop-grid").addEventListener("click", async (e) => {
     const btn = e.target.closest(".btn-pet-item"); if (!btn || btn.disabled) return;
     const res = await callApi("buy_or_equip_pet_item", btn.dataset.pid);
@@ -755,7 +809,44 @@ function bindEvents() {
 
   document.getElementById("cfg-retro-idle").addEventListener("change", (e) => saveSetting({ retroactive_idle: e.target.checked }));
   document.getElementById("cfg-pet-enabled").addEventListener("change", (e) => callApi("toggle_pet", e.target.checked).then(poll));
-  document.getElementById("cfg-pet-species").addEventListener("change", (e) => saveSetting({ pet_species: e.target.value }, "Mascot updated"));
+  document.getElementById("cfg-roam-slider").addEventListener("input", (e) => {
+    document.getElementById("cfg-roam-readout").textContent = `${e.target.value}%`;
+  });
+  document.getElementById("cfg-roam-slider").addEventListener("change", (e) => saveSetting({ pet_roam_pct: Number(e.target.value) }, `Pet play radius: ${e.target.value}%`));
+  document.getElementById("cfg-pet-species").addEventListener("change", async (e) => {
+    const res = await callApi("unlock_or_equip_pet_species", e.target.value);
+    if (res && !res.ok) {
+      SFX.idle();
+      showToast({ kicker: "LOCKED PET", title: res.error, kind: "idle" });
+    } else { SFX.click(); }
+    poll();
+  });
+
+  // Password-protected Developer Mode
+  const tryUnlockDev = async () => {
+    const pw = document.getElementById("dev-password-input").value;
+    const res = await callApi("unlock_dev_mode", pw);
+    if (res && res.ok) {
+      SFX.achievement();
+      document.getElementById("dev-password-input").value = "";
+      showToast({ kicker: "DEV MODE", title: "Unlocked! Have fun testing.", kind: "achievement" });
+      poll();
+    } else {
+      SFX.idle();
+      showToast({ kicker: "ACCESS DENIED", title: (res && res.error) || "Wrong password", kind: "idle" });
+    }
+  };
+  document.getElementById("btn-dev-unlock").addEventListener("click", tryUnlockDev);
+  document.getElementById("dev-password-input").addEventListener("keydown", (e) => { if (e.key === "Enter") tryUnlockDev(); });
+  document.getElementById("dev-unlocked-view").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-dev]"); if (!btn) return;
+    const res = await callApi("dev_action", btn.dataset.dev);
+    if (res && res.ok) {
+      SFX.coin();
+      showToast({ kicker: "DEV MODE", title: res.msg || "Done!", kind: "combo" });
+      poll();
+    }
+  });
   document.getElementById("btn-apply-colors").addEventListener("click", async () => {
     const colors = {};
     ["bg", "bg2", "panel", "header", "accent", "text", "good", "gold"].forEach((k) => { colors[k] = document.getElementById(`clr-${k}`).value; });
@@ -800,26 +891,92 @@ function bindEvents() {
     await callApi("reset_today"); poll();
   });
 
-  // Resizable main-window split panels (saved in localStorage!)
-  document.querySelectorAll(".split-handle").forEach((handle) => {
-    const grid = document.getElementById(handle.dataset.resize);
-    if (!grid) return;
-    const key = `grindos_split_${grid.id}`;
-    const saved = localStorage.getItem(key);
-    if (saved) grid.style.setProperty("--split-left", saved);
-    let active = false;
-    handle.addEventListener("mousedown", (e) => { active = true; e.preventDefault(); });
-    window.addEventListener("mousemove", (e) => {
-      if (!active) return;
-      const r = grid.getBoundingClientRect();
-      const pct = Math.max(25, Math.min(75, ((e.clientX - r.left) / Math.max(1, r.width)) * 100));
-      const val = `${pct.toFixed(1)}fr`;
-      grid.style.setProperty("--split-left", val);
-      grid.style.setProperty("--split-right", `${(100 - pct).toFixed(1)}fr`);
-      localStorage.setItem(key, val);
+  // Freeform Drag-to-Reorder & 2D Resize persistence for ALL HUD panels
+  const board = document.getElementById("hud-board");
+  if (board) {
+    // Restore saved order
+    try {
+      const order = JSON.parse(localStorage.getItem("grindos_board_order") || "[]");
+      order.forEach((wid) => {
+        const el = board.querySelector(`[data-wid="${wid}"]`);
+        if (el) board.appendChild(el);
+      });
+    } catch {}
+    // Restore saved 2D sizes
+    try {
+      const sizes = JSON.parse(localStorage.getItem("grindos_board_sizes") || "{}");
+      Object.entries(sizes).forEach(([wid, sz]) => {
+        const el = board.querySelector(`[data-wid="${wid}"]`);
+        if (el && sz.w) { el.style.flex = `0 0 ${sz.w}px`; el.style.width = `${sz.w}px`; }
+        if (el && sz.h) { el.style.height = `${sz.h}px`; }
+      });
+    } catch {}
+
+    let dragEl = null;
+    board.querySelectorAll(".hud-widget").forEach((card) => {
+      card.addEventListener("dragstart", (e) => {
+        dragEl = card;
+        card.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+      });
+      card.addEventListener("dragend", () => {
+        if (dragEl) dragEl.classList.remove("dragging");
+        board.querySelectorAll(".drag-over").forEach((x) => x.classList.remove("drag-over"));
+        const order = [...board.querySelectorAll(".hud-widget")].map((x) => x.dataset.wid);
+        localStorage.setItem("grindos_board_order", JSON.stringify(order));
+        dragEl = null;
+      });
+      card.addEventListener("dragover", (e) => {
+        if (!dragEl || dragEl === card) return;
+        e.preventDefault();
+        card.classList.add("drag-over");
+      });
+      card.addEventListener("dragleave", () => card.classList.remove("drag-over"));
+      card.addEventListener("drop", (e) => {
+        e.preventDefault();
+        card.classList.remove("drag-over");
+        if (dragEl && dragEl !== card) {
+          const all = [...board.querySelectorAll(".hud-widget")];
+          if (all.indexOf(dragEl) < all.indexOf(card)) card.after(dragEl);
+          else card.before(dragEl);
+        }
+      });
     });
-    window.addEventListener("mouseup", () => { active = false; });
-  });
+
+    // Save 2D panel resize automatically
+    if (window.ResizeObserver) {
+      const saveSizes = () => {
+        const sizes = {};
+        board.querySelectorAll(".hud-widget").forEach((c) => {
+          if (c.style.width || c.style.height) {
+            sizes[c.dataset.wid] = { w: parseInt(c.style.width) || null, h: parseInt(c.style.height) || null };
+          }
+        });
+        localStorage.setItem("grindos_board_sizes", JSON.stringify(sizes));
+      };
+      const ro = new ResizeObserver(() => saveSizes());
+      board.querySelectorAll(".hud-widget").forEach((c) => ro.observe(c));
+    }
+  }
+
+  // Resizable Nav Tab Bar height & font size!
+  const navBar = document.getElementById("nav-resize-bar");
+  if (navBar) {
+    const applyTabScale = (padY) => {
+      padY = Math.max(4, Math.min(22, Math.round(padY)));
+      const fontPx = Math.max(9, Math.min(16, Math.round(8 + padY * 0.32)));
+      document.documentElement.style.setProperty("--tab-pad-y", `${padY}px`);
+      document.documentElement.style.setProperty("--tab-btn-pad", `${padY}px ${padY + 6}px`);
+      document.documentElement.style.setProperty("--tab-font", `${fontPx}px`);
+      localStorage.setItem("grindos_tab_size", String(padY));
+    };
+    const savedTab = Number(localStorage.getItem("grindos_tab_size"));
+    if (savedTab) applyTabScale(savedTab);
+    let draggingTab = false, startY = 0, startPad = 8;
+    navBar.addEventListener("mousedown", (e) => { draggingTab = true; startY = e.clientY; startPad = Number(localStorage.getItem("grindos_tab_size") || 8); e.preventDefault(); });
+    window.addEventListener("mousemove", (e) => { if (draggingTab) applyTabScale(startPad + (e.clientY - startY) * 0.35); });
+    window.addEventListener("mouseup", () => { draggingTab = false; });
+  }
 
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 }

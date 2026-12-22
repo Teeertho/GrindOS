@@ -26,8 +26,16 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+import hashlib
 import os
 import sys
+
+# SHA-256 hashes of authorized developer mode passphrases
+DEV_PASSWORD_HASHES = {
+    hashlib.sha256(b"grindos@tirtho").hexdigest(),
+    hashlib.sha256(b"grindos@souryo").hexdigest(),
+    hashlib.sha256(b"grindos@shounak").hexdigest(),
+}
 
 def _default_data_dir() -> Path:
     if getattr(sys, "frozen", False):
@@ -46,11 +54,16 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "sound_enabled": True,             # Retro Web Audio SFX
     "scanlines_enabled": False,        # Optional subtle CRT scanline lines (off by default for crisp pixels)
     "active_theme": "pastel_pop",      # Active solid retro palette ID
+    "texture_pack": "polka",           # 'none' | 'polka' | 'checker' | 'stripes' | 'grid' | 'scanline'
     "custom_colors": {},               # User-customized UI colors ({bg, panel, header, accent, text, good, gold, danger})
     "pet_enabled": True,               # Separate roaming desktop mascot overlay
-    "pet_species": "auto",             # 'auto' (Shiro on Shinchan theme, Mochi otherwise) | 'cat' | 'shiro'
+    "pet_species": "cat",              # 'cat' | 'shiro' | 'kuro'
+    "pet_roam_pct": 20,                # Play radius % of screen width around drop anchor (0..100)
+    "pet_anchor_x": None,              # Saved play center X
+    "pet_anchor_y": None,              # Saved play center Y
     "pet_equipped_cloth": "",          # Equipped pet accessory/clothing ID
     "pet_equipped_toy": "",            # Equipped pet toy ID
+    "dev_mode": False,                 # Unlocked via password in OPTIONS
     "track_self": False,               # Don't count GrindOS itself over Monitor 1 apps
     "daily_goal_minutes": 180,         # Daily productive target
     "start_in_work_mode": True,        # Start clocking immediately when launched
@@ -123,56 +136,33 @@ RANK_TITLES = [
     (50, "ARCADE LEGEND"),
 ]
 
+PET_SPECIES_CATALOG = [
+    {"id": "cat", "name": "Mochi (Kitten)", "desc": "Chubby peach-cream kitten with huge sparkly eyes.", "cost": 0, "unlock_level": 1, "swatch": "#ffc38b"},
+    {"id": "shiro", "name": "Shiro (Fluffy Pup)", "desc": "Shinchan's adorable cloud-white pup! Use with any theme.", "cost": 120, "unlock_level": 5, "swatch": "#f5f7ff"},
+    {"id": "kuro", "name": "Kuro (Void Kitten)", "desc": "Tiny midnight kitten with bright golden starlight eyes.", "cost": 180, "unlock_level": 8, "swatch": "#2a2738"},
+]
+
 THEME_CATALOG = [
-    {
-        "id": "pastel_pop",
-        "name": "PASTEL POP",
-        "description": "Cozy strawberry cream, mint & buttercup retro UI.",
-        "cost": 0,
-        "preview": ["#fff5eb", "#ff7597", "#52d1a0", "#ffd166"],
-    },
-    {
-        "id": "shinchan",
-        "name": "SHINCHAN & SHIRO",
-        "description": "Kasukabe red, yellow & sky — switches pet to SHIRO!",
-        "cost": 0,
-        "preview": ["#fff8dc", "#ef3e36", "#ffd23f", "#45b7e8"],
-    },
-    {
-        "id": "doraemon",
-        "name": "DORAEMON",
-        "description": "Future gadget sky blue, pocket white & bell gold.",
-        "cost": 45,
-        "preview": ["#f0f9ff", "#00a0e9", "#e60033", "#ffd93b"],
-    },
-    {
-        "id": "lofi_berry",
-        "name": "LOFI BERRY",
-        "description": "Soft night plum, peach blossom & lavender.",
-        "cost": 55,
-        "preview": ["#2a1e38", "#ff9ebb", "#a8e6cf", "#ffe08a"],
-    },
-    {
-        "id": "pokemon_gb",
-        "name": "POKEMON GB",
-        "description": "Handheld sage cream & Pokéball crimson.",
-        "cost": 70,
-        "preview": ["#eef4d4", "#e53935", "#3b82f6", "#7cb342"],
-    },
-    {
-        "id": "arcade_16",
-        "name": "ARCADE 16",
-        "description": "Classic vibrant cobalt cabinet dark mode.",
-        "cost": 0,
-        "preview": ["#182240", "#00e5ff", "#ffd43b", "#38f274"],
-    },
-    {
-        "id": "custom",
-        "name": "CUSTOM",
-        "description": "Your own custom picked color palette!",
-        "cost": 0,
-        "preview": ["#ff8fab", "#a2d2ff", "#bde0fe", "#ffc8dd"],
-    },
+    {"id": "pastel_pop", "name": "PASTEL POP", "description": "Strawberry cream, mint & buttercup retro UI.", "cost": 0, "preview": ["#fff5eb", "#ff7597", "#52d1a0", "#ffd166"]},
+    {"id": "shinchan", "name": "SHINCHAN & SHIRO", "description": "Kasukabe red, yellow & sky blue.", "cost": 0, "preview": ["#fff8dc", "#ef3e36", "#ffd23f", "#45b7e8"]},
+    {"id": "lofi_berry", "name": "LOFI BERRY", "description": "Dark berry plum, peach blossom & lavender.", "cost": 0, "preview": ["#1d1429", "#ff9ebb", "#8ce99a", "#ffe08a"]},
+    {"id": "midnight_matcha", "name": "MIDNIGHT MATCHA", "description": "Dark forest tea, soft matcha mint & warm cream.", "cost": 50, "preview": ["#141c18", "#95d5b2", "#f6bd60", "#f7ede2"]},
+    {"id": "sakura_night", "name": "SAKURA NIGHT", "description": "Deep dusk indigo, cherry pink & soft pearl.", "cost": 55, "preview": ["#181426", "#ffacc5", "#72efdd", "#ffd6a5"]},
+    {"id": "taro_milk", "name": "TARO MILK", "description": "Cozy dark taro purple, milky lilac & cream.", "cost": 60, "preview": ["#1d1729", "#c8b6ff", "#ffd6ff", "#b8f2e6"]},
+    {"id": "peach_noir", "name": "PEACH NOIR", "description": "Warm espresso cocoa, coral peach & soft sage.", "cost": 60, "preview": ["#1f1716", "#ffb5a7", "#a8dadc", "#ffe5d9"]},
+    {"id": "doraemon", "name": "DORAEMON", "description": "Future gadget sky blue, pocket white & bell gold.", "cost": 65, "preview": ["#f0f9ff", "#00a0e9", "#e60033", "#ffd93b"]},
+    {"id": "pokemon_gb", "name": "POKEMON GB", "description": "Handheld sage cream & Pokéball crimson.", "cost": 70, "preview": ["#eef4d4", "#e53935", "#3b82f6", "#7cb342"]},
+    {"id": "arcade_16", "name": "ARCADE 16", "description": "Classic vibrant cobalt cabinet dark mode.", "cost": 0, "preview": ["#182240", "#00e5ff", "#ffd43b", "#38f274"]},
+    {"id": "custom", "name": "CUSTOM", "description": "Your own custom picked color palette!", "cost": 0, "preview": ["#ff8fab", "#a2d2ff", "#bde0fe", "#ffc8dd"]},
+]
+
+TEXTURE_CATALOG = [
+    {"id": "none", "name": "CLEAN"},
+    {"id": "polka", "name": "DOTS"},
+    {"id": "checker", "name": "GINGHAM"},
+    {"id": "stripes", "name": "CANDY"},
+    {"id": "grid", "name": "NOTEBOOK"},
+    {"id": "scanline", "name": "CRT"},
 ]
 
 # Default app & site categorization rules
@@ -320,7 +310,8 @@ def today_str() -> str:
 
 
 def xp_for_level(level: int) -> int:
-    return max(80, int(round(90 * (level ** 1.42))))
+    # Slow, rewarding real-RPG progression curve
+    return max(240, int(round(240 * (level ** 1.62))))
 
 
 def rank_for_level(level: int) -> str:
@@ -477,6 +468,10 @@ class GrindDatabase:
                     item_id TEXT PRIMARY KEY,
                     bought_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS unlocked_pets (
+                    species_id TEXT PRIMARY KEY,
+                    unlocked_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS pet_stats (
                     id INTEGER PRIMARY KEY CHECK(id = 1),
                     happiness REAL NOT NULL DEFAULT 80,
@@ -513,6 +508,10 @@ class GrindDatabase:
             # Profile & Pet stats row
             cur.execute("INSERT OR IGNORE INTO profile(id) VALUES(1)")
             cur.execute("INSERT OR IGNORE INTO pet_stats(id) VALUES(1)")
+            cur.execute(
+                "INSERT OR IGNORE INTO unlocked_pets(species_id, unlocked_at) VALUES('cat', ?)",
+                (dt.datetime.now().isoformat(timespec="seconds"),),
+            )
             # App rules (only seed if empty so user overrides stick)
             count = cur.execute("SELECT COUNT(*) FROM app_rules").fetchone()[0]
             if count == 0:
@@ -582,6 +581,10 @@ class GrindDatabase:
                     except Exception:
                         v = 180
                 elif k in ("widget_x", "widget_y"):
+                    v = int(v) if v is not None else None
+                elif k == "pet_roam_pct":
+                    v = max(0, min(100, int(round(float(v or 20)))))
+                elif k in ("pet_anchor_x", "pet_anchor_y"):
                     v = int(v) if v is not None else None
                 elif k == "widget_w":
                     v = max(280, min(720, int(v or 390)))
@@ -787,8 +790,8 @@ class GrindDatabase:
                 )
 
                 if category == "productive":
-                    xp_gain = dt_sec * 1.0 * combo_mult
-                    coin_gain = (xp_gain / 45.0)
+                    xp_gain = dt_sec * 0.35 * combo_mult
+                    coin_gain = xp_gain / 22.0
                     self.conn.execute(
                         "UPDATE daily_stats SET productive_sec = productive_sec + ?, xp_earned = xp_earned + ?, coins_earned = coins_earned + ?, best_combo_sec = MAX(best_combo_sec, ?) WHERE date=?",
                         (dt_sec, xp_gain, coin_gain, focus_streak_sec, t),
@@ -799,8 +802,8 @@ class GrindDatabase:
                     )
                     self._update_streak(t)
                 elif category == "neutral":
-                    xp_gain = dt_sec * 0.25
-                    coin_gain = xp_gain / 60.0
+                    xp_gain = dt_sec * 0.08
+                    coin_gain = xp_gain / 35.0
                     self.conn.execute(
                         "UPDATE daily_stats SET neutral_sec = neutral_sec + ?, xp_earned = xp_earned + ?, coins_earned = coins_earned + ? WHERE date=?",
                         (dt_sec, xp_gain, coin_gain, t),
@@ -1070,21 +1073,111 @@ class GrindDatabase:
         with self._lock:
             row = self.conn.execute("SELECT * FROM pet_stats WHERE id=1").fetchone()
             owned = [r["item_id"] for r in self.conn.execute("SELECT item_id FROM pet_inventory").fetchall()]
+            unlocked_sp = [r["species_id"] for r in self.conn.execute("SELECT species_id FROM unlocked_pets").fetchall()]
+            if "cat" not in unlocked_sp:
+                unlocked_sp.append("cat")
+            # Auto-unlock pets if player has reached their required level
+            prof = self.conn.execute("SELECT xp FROM profile WHERE id=1").fetchone()
+            cur_lvl = level_progress(int(prof["xp"]) if prof else 0)["level"]
+            for pdef in PET_SPECIES_CATALOG:
+                if pdef["id"] not in unlocked_sp and cur_lvl >= pdef["unlock_level"]:
+                    self.conn.execute(
+                        "INSERT OR IGNORE INTO unlocked_pets(species_id, unlocked_at) VALUES(?, ?)",
+                        (pdef["id"], dt.datetime.now().isoformat(timespec="seconds")),
+                    )
+                    unlocked_sp.append(pdef["id"])
+                    self.conn.commit()
             s = self.get_settings()
-            theme = s.get("active_theme", "pastel_pop")
-            sp_pref = s.get("pet_species", "auto")
-            species = ("shiro" if theme == "shinchan" else "cat") if sp_pref == "auto" else sp_pref
+            sp_pref = s.get("pet_species", "cat")
+            if sp_pref == "auto":
+                sp_pref = "shiro" if (s.get("active_theme") == "shinchan" and "shiro" in unlocked_sp) else "cat"
+            species = sp_pref if sp_pref in unlocked_sp else "cat"
             return {
                 "happiness": int(round(float(row["happiness"]) if row else 80)),
                 "pets_count": int(row["pets_count"]) if row else 0,
                 "snacks_count": int(row["snacks_count"]) if row else 0,
                 "rubs_count": int(row["rubs_count"]) if row else 0,
                 "owned_items": owned,
+                "unlocked_species": unlocked_sp,
                 "equipped_cloth": s.get("pet_equipped_cloth", ""),
                 "equipped_toy": s.get("pet_equipped_toy", ""),
                 "species": species,
-                "species_pref": sp_pref,
+                "species_pref": species,
             }
+
+    def unlock_or_equip_pet_species(self, species_id: str) -> Dict[str, Any]:
+        pdef = next((p for p in PET_SPECIES_CATALOG if p["id"] == species_id), None)
+        if not pdef:
+            return {"ok": False, "error": "Pet not found."}
+        with self._lock:
+            st = self.get_pet_state()
+            if species_id not in st["unlocked_species"]:
+                prof = self.conn.execute("SELECT coins FROM profile WHERE id=1").fetchone()
+                if float(prof["coins"]) < pdef["cost"]:
+                    return {"ok": False, "error": f"Need {pdef['cost']} Gold (or reach LVL {pdef['unlock_level']})!"}
+                self.conn.execute("UPDATE profile SET coins = coins - ? WHERE id=1", (pdef["cost"],))
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO unlocked_pets(species_id, unlocked_at) VALUES(?, ?)",
+                    (species_id, dt.datetime.now().isoformat(timespec="seconds")),
+                )
+                self.update_settings({"pet_species": species_id})
+                self.conn.commit()
+                return {"ok": True, "action": "unlocked", "pet": pdef}
+            self.update_settings({"pet_species": species_id})
+            self.conn.commit()
+            return {"ok": True, "action": "equipped", "pet": pdef}
+
+    def verify_dev_password(self, password: str) -> Dict[str, Any]:
+        h = hashlib.sha256((password or "").strip().encode("utf-8")).hexdigest()
+        if h in DEV_PASSWORD_HASHES:
+            self.update_settings({"dev_mode": True})
+            return {"ok": True}
+        return {"ok": False, "error": "Wrong developer password."}
+
+    def dev_action(self, action: str) -> Dict[str, Any]:
+        if not self.get_settings().get("dev_mode"):
+            return {"ok": False, "error": "Dev mode is locked."}
+        now_iso = dt.datetime.now().isoformat(timespec="seconds")
+        with self._lock:
+            if action == "lock":
+                self.update_settings({"dev_mode": False})
+                return {"ok": True, "msg": "Developer Mode locked."}
+            if action == "add_gold":
+                self.conn.execute("UPDATE profile SET coins = coins + 5000 WHERE id=1")
+                self.conn.commit()
+                return {"ok": True, "msg": "+5,000 Gold added!"}
+            if action == "add_xp":
+                self.conn.execute("UPDATE profile SET xp = xp + 5000 WHERE id=1")
+                self.conn.commit()
+                return {"ok": True, "msg": "+5,000 XP added!"}
+            if action == "unlock_themes":
+                all_ids = [t["id"] for t in THEME_CATALOG]
+                self.conn.execute("UPDATE profile SET unlocked_themes=? WHERE id=1", (json.dumps(all_ids),))
+                self.conn.commit()
+                return {"ok": True, "msg": "All themes unlocked!"}
+            if action == "unlock_pets":
+                for p in PET_SPECIES_CATALOG:
+                    self.conn.execute("INSERT OR IGNORE INTO unlocked_pets(species_id, unlocked_at) VALUES(?, ?)", (p["id"], now_iso))
+                self.conn.commit()
+                return {"ok": True, "msg": "All pets unlocked (Mochi, Shiro, Kuro)!"}
+            if action == "unlock_items":
+                for i in PET_SHOP_CATALOG:
+                    self.conn.execute("INSERT OR IGNORE INTO pet_inventory(item_id, bought_at) VALUES(?, ?)", (i["id"], now_iso))
+                self.conn.commit()
+                return {"ok": True, "msg": "All clothes & toys unlocked!"}
+            if action == "unlock_achievements":
+                for a in ACHIEVEMENTS_CATALOG:
+                    self.conn.execute("INSERT OR IGNORE INTO achievements(id, unlocked_at) VALUES(?, ?)", (a["id"], now_iso))
+                self.conn.commit()
+                return {"ok": True, "msg": "All 18 achievements unlocked!"}
+            if action == "unlock_all":
+                self.dev_action("unlock_themes")
+                self.dev_action("unlock_pets")
+                self.dev_action("unlock_items")
+                self.dev_action("unlock_achievements")
+                self.dev_action("add_gold")
+                return {"ok": True, "msg": "EVERYTHING unlocked + 5,000 Gold!"}
+        return {"ok": False, "error": "Unknown dev action."}
 
     def interact_pet(self, action: str) -> Dict[str, Any]:
         """action: 'pet' | 'snack' | 'rub'"""
@@ -1361,6 +1454,8 @@ class GrindDatabase:
                 "quests": self.get_quests(),
                 "achievements": achievements,
                 "themes": THEME_CATALOG,
+                "textures": TEXTURE_CATALOG,
+                "pet_species_catalog": PET_SPECIES_CATALOG,
                 "pet_shop": PET_SHOP_CATALOG,
                 "pet": self.get_pet_state(),
                 "rewards": rewards,

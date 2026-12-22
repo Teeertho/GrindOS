@@ -130,6 +130,38 @@ PALETTES: Dict[str, Dict[str, int]] = {
         "chill": rgb("#c084fc"), "spotify": rgb("#1ed760"),
         "cat_fur": rgb("#ffbe6b"), "cat_belly": rgb("#fff3de"), "cat_stripe": rgb("#d9822b"), "cat_pink": rgb("#ff8fb1"),
     },
+    "midnight_matcha": {
+        "bg": rgb("#141c18"), "bg2": rgb("#0e1411"), "header": rgb("#223029"),
+        "border": rgb("#95d5b2"), "border_dim": rgb("#40594c"), "shadow": rgb("#070a08"),
+        "text": rgb("#f7ede2"), "muted": rgb("#b7cfb9"), "accent": rgb("#95d5b2"),
+        "good": rgb("#b7e4c7"), "gold": rgb("#f6bd60"), "danger": rgb("#f28482"),
+        "chill": rgb("#c8b6ff"), "spotify": rgb("#74c69d"),
+        "cat_fur": rgb("#ffbe6b"), "cat_belly": rgb("#f7ede2"), "cat_stripe": rgb("#d9822b"), "cat_pink": rgb("#f5cac3"),
+    },
+    "sakura_night": {
+        "bg": rgb("#181426"), "bg2": rgb("#100d1a"), "header": rgb("#2c2242"),
+        "border": rgb("#ffacc5"), "border_dim": rgb("#574378"), "shadow": rgb("#08060e"),
+        "text": rgb("#fff0f5"), "muted": rgb("#d1bede"), "accent": rgb("#ffacc5"),
+        "good": rgb("#72efdd"), "gold": rgb("#ffd6a5"), "danger": rgb("#ff758f"),
+        "chill": rgb("#c8b6ff"), "spotify": rgb("#72efdd"),
+        "cat_fur": rgb("#ffbe6b"), "cat_belly": rgb("#fff0f5"), "cat_stripe": rgb("#d9822b"), "cat_pink": rgb("#ffacc5"),
+    },
+    "taro_milk": {
+        "bg": rgb("#1d1729"), "bg2": rgb("#130f1c"), "header": rgb("#322747"),
+        "border": rgb("#c8b6ff"), "border_dim": rgb("#5d4b80"), "shadow": rgb("#0a070f"),
+        "text": rgb("#fcf5ff"), "muted": rgb("#cec0e8"), "accent": rgb("#c8b6ff"),
+        "good": rgb("#b8f2e6"), "gold": rgb("#ffe599"), "danger": rgb("#ff8fab"),
+        "chill": rgb("#ffd6ff"), "spotify": rgb("#b8f2e6"),
+        "cat_fur": rgb("#ffd6a5"), "cat_belly": rgb("#fff5eb"), "cat_stripe": rgb("#d9822b"), "cat_pink": rgb("#ffadd2"),
+    },
+    "peach_noir": {
+        "bg": rgb("#1f1716"), "bg2": rgb("#140f0e"), "header": rgb("#362624"),
+        "border": rgb("#ffb5a7"), "border_dim": rgb("#6b4f4b"), "shadow": rgb("#0a0706"),
+        "text": rgb("#fff3ed"), "muted": rgb("#d9bbb5"), "accent": rgb("#ffb5a7"),
+        "good": rgb("#a8dadc"), "gold": rgb("#f4d35e"), "danger": rgb("#f28482"),
+        "chill": rgb("#cdb4db"), "spotify": rgb("#a8dadc"),
+        "cat_fur": rgb("#ffc794"), "cat_belly": rgb("#fff5eb"), "cat_stripe": rgb("#d9822b"), "cat_pink": rgb("#ffb5a7"),
+    },
 }
 
 

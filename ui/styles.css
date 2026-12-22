@@ -129,6 +129,42 @@
   --cat-pink: #ff8a80;
 }
 
+[data-theme="midnight_matcha"] {
+  --bg: #141c18; --bg2: #0e1411; --panel: #1b2621; --header: #26362e;
+  --bevel-hi: #3c5448; --bevel-lo: #0c120f; --border: #95d5b2; --border-dim: #40594c;
+  --shadow: #070a08; --text: #f7ede2; --muted: #b7cfb9; --accent: #95d5b2;
+  --good: #b7e4c7; --gold: #f6bd60; --danger: #f28482; --neutral: #748c7e;
+  --chill: #c8b6ff; --spotify: #74c69d;
+  --cat-fur: #ffbe6b; --cat-belly: #f7ede2; --cat-stripe: #d9822b; --cat-pink: #f5cac3;
+}
+
+[data-theme="sakura_night"] {
+  --bg: #181426; --bg2: #100d1a; --panel: #221c36; --header: #32274d;
+  --bevel-hi: #52407a; --bevel-lo: #0d0a16; --border: #ffacc5; --border-dim: #574378;
+  --shadow: #08060e; --text: #fff0f5; --muted: #d1bede; --accent: #ffacc5;
+  --good: #72efdd; --gold: #ffd6a5; --danger: #ff758f; --neutral: #8e7aa8;
+  --chill: #c8b6ff; --spotify: #72efdd;
+  --cat-fur: #ffbe6b; --cat-belly: #fff0f5; --cat-stripe: #d9822b; --cat-pink: #ffacc5;
+}
+
+[data-theme="taro_milk"] {
+  --bg: #1d1729; --bg2: #130f1c; --panel: #271f38; --header: #372b50;
+  --bevel-hi: #594680; --bevel-lo: #110d1a; --border: #c8b6ff; --border-dim: #5d4b80;
+  --shadow: #0a070f; --text: #fcf5ff; --muted: #cec0e8; --accent: #c8b6ff;
+  --good: #b8f2e6; --gold: #ffe599; --danger: #ff8fab; --neutral: #8a79ad;
+  --chill: #ffd6ff; --spotify: #b8f2e6;
+  --cat-fur: #ffd6a5; --cat-belly: #fff5eb; --cat-stripe: #d9822b; --cat-pink: #ffadd2;
+}
+
+[data-theme="peach_noir"] {
+  --bg: #1f1716; --bg2: #140f0e; --panel: #2b201e; --header: #3f2e2b;
+  --bevel-hi: #664a46; --bevel-lo: #120d0c; --border: #ffb5a7; --border-dim: #6b4f4b;
+  --shadow: #0a0706; --text: #fff3ed; --muted: #d9bbb5; --accent: #ffb5a7;
+  --good: #a8dadc; --gold: #f4d35e; --danger: #f28482; --neutral: #917975;
+  --chill: #cdb4db; --spotify: #a8dadc;
+  --cat-fur: #ffc794; --cat-belly: #fff5eb; --cat-stripe: #d9822b; --cat-pink: #ffb5a7;
+}
+
 [data-theme="arcade_16"] {
   --bg: #0f1629;
   --bg2: #090e1d;
@@ -814,6 +850,82 @@ html, body {
 .color-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .color-item { display: flex; flex-direction: column; gap: 5px; font-size: 11px; font-weight: 700; color: var(--muted); }
 .color-item input[type="color"] { width: 100%; height: 34px; border: 2px solid var(--border-dim); background: var(--bg2); cursor: pointer; padding: 2px; }
+
+/* ==================== CUTE SOLID TEXTURE PACKS (ZERO BLUR/RGBA!) ==================== */
+html[data-texture="polka"] .shell,
+html[data-texture="polka"] .viewport {
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--border-dim) 1.5px, transparent 1.5px);
+  background-size: 22px 22px;
+}
+html[data-texture="checker"] .shell,
+html[data-texture="checker"] .viewport {
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(45deg, var(--bg2) 25%, transparent 25%, transparent 75%, var(--bg2) 75%),
+    linear-gradient(45deg, var(--bg2) 25%, transparent 25%, transparent 75%, var(--bg2) 75%);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+html[data-texture="stripes"] .shell,
+html[data-texture="stripes"] .viewport {
+  background-color: var(--bg);
+  background-image: repeating-linear-gradient(-45deg, var(--bg) 0px, var(--bg) 14px, var(--bg2) 14px, var(--bg2) 22px);
+}
+html[data-texture="grid"] .shell,
+html[data-texture="grid"] .viewport {
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(var(--bg2) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bg2) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+html[data-texture="scanline"] .shell,
+html[data-texture="scanline"] .viewport {
+  background-color: var(--bg);
+  background-image: repeating-linear-gradient(to bottom, var(--bg) 0px, var(--bg) 3px, var(--bg2) 3px, var(--bg2) 4px);
+}
+
+/* ==================== FREEFORM DRAG + 2D RESIZE BOARD ==================== */
+.hud-board {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: stretch;
+  align-content: flex-start;
+  width: 100%;
+}
+.hud-widget {
+  resize: both;
+  overflow: auto;
+  min-width: 280px;
+  min-height: 110px;
+  max-width: 100%;
+  flex: 1 1 46%;
+  box-sizing: border-box;
+}
+.hud-widget[data-wide="1"] { flex: 1 1 100%; }
+.hud-widget.dragging { opacity: 0.65; border-color: var(--gold) !important; }
+.hud-widget.drag-over { outline: 3px dashed var(--accent); }
+.drag-grip { cursor: grab; color: var(--muted); font-weight: 800; padding-right: 6px; user-select: none; }
+.drag-grip:active { cursor: grabbing; }
+
+/* Resizable Tab Bar */
+.nav-rail { padding: var(--tab-pad-y, 8px) 20px; }
+.nav-tab { font-size: var(--tab-font, 10px); padding: var(--tab-btn-pad, 8px 14px); }
+.nav-resize-bar {
+  height: 5px;
+  background: var(--shadow);
+  cursor: ns-resize;
+}
+.nav-resize-bar:hover { background: var(--accent); }
+
+/* Texture selector & Dev Mode */
+.texture-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.tex-btn.active { background: var(--accent); color: var(--bg2); border-color: var(--text); }
+.dev-card { border-color: var(--gold); }
+.dev-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.pet-species-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
 
 /* Header text readability on bright cartoon headers */
 [data-theme="doraemon"] .box-title-bar,

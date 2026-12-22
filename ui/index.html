@@ -21,7 +21,7 @@
           <span class="status-led" id="status-led"></span>
           <span class="pixel brand-name">GRIND<span class="c-accent">OS</span></span>
         </div>
-        <span class="rom-tag mono">v1.4</span>
+        <span class="rom-tag mono">v1.5</span>
       </div>
 
       <div class="hud-stats">
@@ -83,110 +83,92 @@
       <button class="nav-tab" data-tab="history"><span class="cursor">▶</span> RECORD</button>
       <button class="nav-tab" data-tab="config"><span class="cursor">▶</span> OPTIONS</button>
       <div class="nav-spacer"></div>
-      <div class="panel-toggles" id="panel-toggles" title="Show/hide dashboard panels">
+      <div class="panel-toggles" id="panel-toggles" title="Toggle HUD panels">
         <button class="chip-tgl active" data-panel="show_quotes_panel">QUOTE</button>
         <button class="chip-tgl active" data-panel="show_mascot">CAT</button>
         <button class="chip-tgl active" data-panel="show_spotify">SPOTIFY</button>
         <button class="chip-tgl active" data-panel="show_radar">RADAR</button>
         <button class="chip-tgl active" data-panel="show_top_apps">APPS</button>
+        <button class="chip-tgl" id="btn-reset-layout" title="Reset panel order & sizes">↺ RESET</button>
       </div>
       <div class="stage-chip" id="nav-mon-chip">MON 1</div>
     </nav>
+    <div class="nav-resize-bar" id="nav-resize-bar" title="Drag up/down to resize tabs"></div>
 
     <!-- Main Full-Width Viewport (optimized for 1920x1080!) -->
     <main class="viewport">
-      <!-- ==================== TAB 1: STATUS ==================== -->
+      <!-- ==================== TAB 1: STATUS (ALL PANELS DRAGGABLE, 2D RESIZABLE & TOGGLEABLE!) ==================== -->
       <section class="tab-panel active" id="tab-hud">
-        <!-- BIG Centerpiece Quote Banner -->
-        <article class="box quote-box" id="panel-quotes">
-          <div class="quote-accent-bar"></div>
-          <div class="quote-body">
-            <div class="quote-head">
-              <span class="speaker-tag pixel" id="quote-speaker">MARCUS AURELIUS</span>
-              <span class="quote-meta mono" id="quote-pool-info">LIVE FEED · EVERY <span id="quote-int-label">25</span>S</span>
+        <div class="hud-board" id="hud-board">
+          <article class="box quote-box hud-widget" id="panel-quotes" data-wid="quotes" data-wide="1" draggable="true">
+            <div class="quote-accent-bar"></div>
+            <div class="quote-body">
+              <div class="quote-head">
+                <span class="drag-grip" title="Drag to move">⋮⋮</span>
+                <span class="speaker-tag pixel" id="quote-speaker">MARCUS AURELIUS</span>
+                <span class="quote-meta mono" id="quote-pool-info">LIVE FEED · EVERY <span id="quote-int-label">25</span>S</span>
+              </div>
+              <div class="quote-text" id="quote-text">Waste no more time arguing what a good person should be. Be one.<span class="blink-tri"> ▼</span></div>
             </div>
-            <div class="quote-text" id="quote-text">Waste no more time arguing what a good person should be. Be one.<span class="blink-tri"> ▼</span></div>
-          </div>
-          <div class="quote-btns">
-            <button class="arc-btn btn-mini" id="btn-next-quote">NEXT »</button>
-            <button class="arc-btn btn-mini" id="btn-fetch-quotes" title="Fetch fresh famous quotes from the internet">↻ WEB</button>
-          </div>
-        </article>
+            <div class="quote-btns">
+              <button class="arc-btn btn-mini" id="btn-next-quote">NEXT »</button>
+              <button class="arc-btn btn-mini" id="btn-fetch-quotes" title="Fetch fresh famous quotes">↻ WEB</button>
+              <button class="arc-btn btn-mini" data-hide-panel="show_quotes_panel" title="Hide Quotes">✕</button>
+            </div>
+          </article>
 
-        <!-- Primary Clock & Target Grid (RESIZABLE!) -->
-        <div class="split-grid" id="hero-grid" data-split-id="hero">
-          <!-- Giant Clock + Fidgeting Pixel Cat -->
-          <article class="box clock-card" id="companion-card" data-state="active">
+          <article class="box clock-card hud-widget" id="companion-card" data-wid="clock" data-state="active" draggable="true">
             <div class="box-title-bar">
-              <span class="pixel xs">SESSION CLOCK</span>
+              <span><span class="drag-grip">⋮⋮</span><span class="pixel xs">SESSION CLOCK</span></span>
               <span class="state-tag" id="hero-state-badge">LOCKED IN</span>
             </div>
             <div class="clock-inner">
               <div class="pet-frame" id="panel-mascot">
-                <svg id="pet-svg" viewBox="0 0 80 76" class="pet-svg" shape-rendering="crispEdges" aria-label="Fidgeting Cat Mascot">
+                <svg id="pet-svg" viewBox="0 0 80 76" class="pet-svg" shape-rendering="crispEdges" aria-label="Kitten Mascot">
                   <rect x="8" y="68" width="64" height="4" fill="var(--shadow)" />
                   <g class="cat-body">
-                    <!-- Tail -->
-                    <rect class="cat-tail" x="58" y="46" width="8" height="6" fill="var(--cat-fur)" />
-                    <rect class="cat-tail-tip" x="64" y="34" width="6" height="14" fill="var(--cat-stripe)" />
-                    <!-- Ears -->
-                    <rect x="18" y="12" width="10" height="12" fill="var(--cat-fur)" />
-                    <rect x="22" y="16" width="4" height="6" fill="var(--cat-pink)" />
-                    <rect x="44" y="12" width="10" height="12" fill="var(--cat-fur)" />
-                    <rect x="46" y="16" width="4" height="6" fill="var(--cat-pink)" />
-                    <!-- Head -->
-                    <rect x="16" y="22" width="40" height="24" fill="var(--cat-fur)" />
-                    <rect x="28" y="22" width="4" height="7" fill="var(--cat-stripe)" />
-                    <rect x="38" y="22" width="4" height="7" fill="var(--cat-stripe)" />
-                    <rect x="12" y="30" width="4" height="10" fill="var(--cat-fur)" />
-                    <rect x="56" y="30" width="4" height="10" fill="var(--cat-fur)" />
-                    <!-- Eyes -->
+                    <rect class="cat-tail" x="56" y="48" width="8" height="5" fill="var(--cat-fur)" />
+                    <rect class="cat-tail-tip" x="62" y="36" width="5" height="14" fill="var(--cat-stripe)" />
+                    <rect x="14" y="13" width="12" height="10" fill="var(--cat-fur)" />
+                    <rect x="17" y="16" width="6" height="6" fill="var(--cat-pink)" />
+                    <rect x="46" y="13" width="12" height="10" fill="var(--cat-fur)" />
+                    <rect x="49" y="16" width="6" height="6" fill="var(--cat-pink)" />
+                    <rect x="12" y="21" width="48" height="25" fill="var(--cat-fur)" />
+                    <rect x="10" y="25" width="52" height="18" fill="var(--cat-fur)" />
+                    <rect x="14" y="36" width="44" height="9" fill="var(--cat-belly)" />
+                    <rect x="30" y="21" width="3" height="6" fill="var(--cat-stripe)" />
+                    <rect x="35" y="21" width="4" height="8" fill="var(--cat-stripe)" />
+                    <rect x="41" y="21" width="3" height="6" fill="var(--cat-stripe)" />
+                    <rect x="5" y="35" width="7" height="2" fill="var(--cat-stripe)" />
+                    <rect x="6" y="39" width="6" height="2" fill="var(--cat-stripe)" />
+                    <rect x="60" y="35" width="7" height="2" fill="var(--cat-stripe)" />
+                    <rect x="60" y="39" width="6" height="2" fill="var(--cat-stripe)" />
                     <g class="eyes-group eyes-active">
-                      <rect class="cat-blink" x="24" y="32" width="6" height="6" fill="#090c14" />
-                      <rect class="cat-blink" x="42" y="32" width="6" height="6" fill="#090c14" />
-                      <rect x="24" y="32" width="2" height="2" fill="#ffffff" />
-                      <rect x="42" y="32" width="2" height="2" fill="#ffffff" />
+                      <rect class="cat-blink" x="20" y="29" width="10" height="10" fill="#2b1c26" />
+                      <rect class="cat-blink" x="42" y="29" width="10" height="10" fill="#2b1c26" />
+                      <rect x="20" y="29" width="4" height="4" fill="#ffffff" />
+                      <rect x="42" y="29" width="4" height="4" fill="#ffffff" />
+                      <rect x="27" y="36" width="2" height="2" fill="#99f0ff" />
+                      <rect x="49" y="36" width="2" height="2" fill="#99f0ff" />
                     </g>
                     <g class="eyes-group eyes-combo">
-                      <rect x="22" y="34" width="4" height="4" fill="#090c14" />
-                      <rect x="26" y="30" width="4" height="4" fill="#090c14" />
-                      <rect x="30" y="34" width="4" height="4" fill="#090c14" />
-                      <rect x="40" y="34" width="4" height="4" fill="#090c14" />
-                      <rect x="44" y="30" width="4" height="4" fill="#090c14" />
-                      <rect x="48" y="34" width="4" height="4" fill="#090c14" />
+                      <rect x="20" y="34" width="3" height="3" fill="#2b1c26" /><rect x="23" y="30" width="4" height="3" fill="#2b1c26" /><rect x="27" y="34" width="3" height="3" fill="#2b1c26" />
+                      <rect x="42" y="34" width="3" height="3" fill="#2b1c26" /><rect x="45" y="30" width="4" height="3" fill="#2b1c26" /><rect x="49" y="34" width="3" height="3" fill="#2b1c26" />
                     </g>
-                    <g class="eyes-group eyes-idle">
-                      <rect x="23" y="34" width="8" height="3" fill="#090c14" />
-                      <rect x="41" y="34" width="8" height="3" fill="#090c14" />
-                    </g>
-                    <g class="eyes-group eyes-chill">
-                      <rect x="20" y="30" width="14" height="9" fill="#090c14" />
-                      <rect x="38" y="30" width="14" height="9" fill="#090c14" />
-                      <rect x="34" y="33" width="4" height="3" fill="var(--accent)" />
-                      <rect x="22" y="32" width="4" height="3" fill="#ffffff" />
-                      <rect x="40" y="32" width="4" height="3" fill="#ffffff" />
-                    </g>
-                    <g class="eyes-group eyes-unprod">
-                      <rect x="24" y="32" width="6" height="6" fill="var(--danger)" />
-                      <rect x="42" y="32" width="6" height="6" fill="var(--danger)" />
-                    </g>
-                    <!-- Blush & nose -->
-                    <rect x="20" y="38" width="4" height="4" fill="var(--cat-pink)" />
-                    <rect x="48" y="38" width="4" height="4" fill="var(--cat-pink)" />
-                    <rect x="34" y="37" width="4" height="3" fill="var(--cat-pink)" />
-                    <!-- Body & belly -->
-                    <rect x="20" y="46" width="32" height="20" fill="var(--cat-fur)" />
-                    <rect x="28" y="50" width="16" height="14" fill="var(--cat-belly)" />
-                    <!-- Fidget paws -->
-                    <rect class="paw-l" x="20" y="62" width="9" height="6" fill="var(--cat-belly)" />
-                    <rect class="paw-r" x="43" y="62" width="9" height="6" fill="var(--cat-belly)" />
+                    <g class="eyes-group eyes-idle"><rect x="21" y="34" width="9" height="3" fill="#2b1c26" /><rect x="42" y="34" width="9" height="3" fill="#2b1c26" /></g>
+                    <g class="eyes-group eyes-chill"><rect x="18" y="29" width="14" height="9" fill="#242038" /><rect x="40" y="29" width="14" height="9" fill="#242038" /><rect x="32" y="32" width="8" height="3" fill="#242038" /><rect x="20" y="31" width="4" height="3" fill="#ffffff" /><rect x="42" y="31" width="4" height="3" fill="#ffffff" /></g>
+                    <g class="eyes-group eyes-unprod"><rect x="21" y="30" width="9" height="9" fill="var(--danger)" /><rect x="42" y="30" width="9" height="9" fill="var(--danger)" /></g>
+                    <rect x="15" y="37" width="5" height="3" fill="var(--cat-pink)" />
+                    <rect x="52" y="37" width="5" height="3" fill="var(--cat-pink)" />
+                    <rect x="34" y="36" width="4" height="3" fill="var(--cat-pink)" />
+                    <rect x="20" y="46" width="32" height="19" fill="var(--cat-fur)" />
+                    <rect x="28" y="49" width="16" height="14" fill="var(--cat-belly)" />
+                    <rect class="paw-l" x="20" y="61" width="9" height="6" fill="var(--cat-belly)" />
+                    <rect class="paw-r" x="43" y="61" width="9" height="6" fill="var(--cat-belly)" />
                   </g>
-                  <g class="pet-zzz">
-                    <text x="56" y="16" fill="var(--danger)" font-family="Press Start 2P" font-size="9">Z</text>
-                  </g>
+                  <g class="pet-zzz"><text x="58" y="16" fill="var(--danger)" font-family="Press Start 2P" font-size="9">Z</text></g>
                 </svg>
               </div>
-
               <div class="clock-info">
                 <div class="clock-sub">PRODUCTIVE TIME TODAY</div>
                 <div class="hero-timer mono" id="hero-productive-clock">00:00:00</div>
@@ -195,15 +177,11 @@
             </div>
           </article>
 
-          <div class="split-handle" data-resize="hero-grid" title="Drag to resize panels"></div>
-
-          <!-- Main Monitor Target & AFK Sensor -->
-          <article class="box task-card">
+          <article class="box task-card hud-widget" id="panel-target" data-wid="target" draggable="true">
             <div class="box-title-bar">
-              <span class="pixel xs">TRACKING // <span id="tracked-mon-label">MON 1</span></span>
+              <span><span class="drag-grip">⋮⋮</span><span class="pixel xs">TRACKING // <span id="tracked-mon-label">MON 1</span></span></span>
               <span class="cat-badge cat-neutral" id="tracked-cat-chip">NEUTRAL</span>
             </div>
-
             <div class="task-body">
               <div class="tracked-app-row">
                 <div class="app-glyph mono" id="tracked-glyph">PR</div>
@@ -212,121 +190,75 @@
                   <div class="tracked-title mono" id="tracked-window-title">Waiting for active window</div>
                 </div>
               </div>
-
               <div class="secondary-strip mono">
                 <span class="sec-tag">MON 2</span>
                 <span class="sec-val" id="secondary-app-text">No secondary window</span>
                 <span class="sec-ignored hidden" id="secondary-ignored-tag">IGNORED</span>
               </div>
-
               <div class="meters-split">
                 <div class="meter-block">
-                  <div class="meter-head">
-                    <span id="combo-label">COMBO · WARMING UP</span>
-                    <span class="c-gold" id="combo-mult-text">1.0x XP</span>
-                  </div>
-                  <div class="meter-frame lg">
-                    <div class="meter-fill fill-combo" id="combo-bar" style="width: 0%"></div>
-                  </div>
+                  <div class="meter-head"><span id="combo-label">COMBO · WARMING UP</span><span class="c-gold" id="combo-mult-text">1.0x XP</span></div>
+                  <div class="meter-frame lg"><div class="meter-fill fill-combo" id="combo-bar" style="width: 0%"></div></div>
                 </div>
-
                 <div class="idle-block" id="idle-block">
-                  <div class="meter-head">
-                    <span id="idle-status-text">AFK SENSOR</span>
-                    <button class="idle-limit-btn" id="btn-jump-idle-cfg">LIMIT: <strong id="idle-limit-badge">10s</strong> ⚙</button>
-                  </div>
-                  <div class="meter-frame lg">
-                    <div class="meter-fill fill-idle" id="idle-bar" style="width: 0%"></div>
-                  </div>
-                  <div class="meter-foot">
-                    <span id="idle-elapsed-text">0.0s inactive</span>
-                    <span id="idle-today-text">AFK: 00:00</span>
-                  </div>
+                  <div class="meter-head"><span id="idle-status-text">AFK SENSOR</span><button class="idle-limit-btn" id="btn-jump-idle-cfg">LIMIT: <strong id="idle-limit-badge">10s</strong> ⚙</button></div>
+                  <div class="meter-frame lg"><div class="meter-fill fill-idle" id="idle-bar" style="width: 0%"></div></div>
+                  <div class="meter-foot"><span id="idle-elapsed-text">0.0s inactive</span><span id="idle-today-text">AFK: 00:00</span></div>
                 </div>
               </div>
             </div>
           </article>
-        </div>
 
-        <!-- KPI Strip -->
-        <div class="kpi-row">
-          <div class="box kpi-card">
-            <div class="kpi-label">FOCUS SCORE</div>
-            <div class="kpi-value c-accent" id="kpi-focus-score">100%</div>
-            <div class="meter-frame sm"><div class="meter-fill fill-accent" id="kpi-focus-bar" style="width: 100%"></div></div>
+          <div class="kpi-row hud-widget" id="panel-kpi" data-wid="kpi" data-wide="1" draggable="true" style="margin-bottom:0;">
+            <div class="box kpi-card"><div class="kpi-label">FOCUS SCORE</div><div class="kpi-value c-accent" id="kpi-focus-score">100%</div><div class="meter-frame sm"><div class="meter-fill fill-accent" id="kpi-focus-bar" style="width: 100%"></div></div></div>
+            <div class="box kpi-card"><div class="kpi-label">UNPRODUCTIVE / AFK</div><div class="kpi-value c-danger" id="kpi-unprod">00:00</div><div class="kpi-sub" id="kpi-unprod-sub">0s idle · 0s distracting</div></div>
+            <div class="box kpi-card"><div class="kpi-label">DAILY GOAL</div><div class="kpi-value c-good" id="kpi-goal">0%</div><div class="kpi-sub" id="kpi-goal-sub">0m / 180m target</div></div>
+            <div class="box kpi-card"><div class="kpi-label">XP EARNED TODAY</div><div class="kpi-value c-gold" id="kpi-xp">+0</div><div class="kpi-sub" id="kpi-coins-sub">+0 Gold earned</div></div>
           </div>
-          <div class="box kpi-card">
-            <div class="kpi-label">UNPRODUCTIVE / AFK</div>
-            <div class="kpi-value c-danger" id="kpi-unprod">00:00</div>
-            <div class="kpi-sub" id="kpi-unprod-sub">0s idle · 0s distracting</div>
-          </div>
-          <div class="box kpi-card">
-            <div class="kpi-label">DAILY GOAL</div>
-            <div class="kpi-value c-good" id="kpi-goal">0%</div>
-            <div class="kpi-sub" id="kpi-goal-sub">0m / 180m target</div>
-          </div>
-          <div class="box kpi-card">
-            <div class="kpi-label">XP EARNED TODAY</div>
-            <div class="kpi-value c-gold" id="kpi-xp">+0</div>
-            <div class="kpi-sub" id="kpi-coins-sub">+0 Gold earned</div>
-          </div>
-        </div>
 
-        <!-- Live Spotify Player Bar (hideable!) -->
-        <article class="box spotify-bar mb-md" id="panel-spotify">
-          <div class="sp-badge pixel xs">♪ SPOTIFY</div>
-          <div class="sp-eq" id="sp-eq" aria-hidden="true">
-            <span></span><span></span><span></span><span></span>
-          </div>
-          <div class="sp-track-info">
-            <div class="sp-title" id="sp-title">Not playing</div>
-            <div class="sp-artist" id="sp-artist">Open Spotify &amp; hit play — shows your live track here</div>
-          </div>
-          <div class="sp-controls">
-            <button class="arc-btn btn-mini" data-media="prev" title="Previous Track">|◀</button>
-            <button class="arc-btn btn-sp-play" data-media="play_pause" title="Play / Pause">▶ / ❚❚</button>
-            <button class="arc-btn btn-mini" data-media="next" title="Next Track">▶|</button>
-          </div>
-        </article>
+          <article class="box spotify-bar hud-widget" id="panel-spotify" data-wid="spotify" data-wide="1" draggable="true">
+            <span class="drag-grip">⋮⋮</span>
+            <div class="sp-badge pixel xs">♪ SPOTIFY</div>
+            <div class="sp-eq" id="sp-eq" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+            <div class="sp-track-info">
+              <div class="sp-title" id="sp-title">Not playing</div>
+              <div class="sp-artist" id="sp-artist">Open Spotify or SpotiFast to show your live track</div>
+            </div>
+            <div class="sp-controls">
+              <button class="arc-btn btn-mini" data-media="prev">|◀</button>
+              <button class="arc-btn btn-sp-play" data-media="play_pause">▶ / ❚❚</button>
+              <button class="arc-btn btn-mini" data-media="next">▶|</button>
+              <button class="arc-btn btn-mini" data-hide-panel="show_spotify" title="Hide Player">✕</button>
+            </div>
+          </article>
 
-        <!-- Bottom Grid: Radar + Top Apps (RESIZABLE & hideable!) -->
-        <div class="split-grid" id="bottom-grid" data-split-id="bottom">
-          <article class="box" id="panel-radar">
+          <article class="box hud-widget" id="panel-radar" data-wid="radar" draggable="true">
             <div class="box-title-bar">
-              <span class="pixel xs">MONITOR RADAR</span>
+              <span><span class="drag-grip">⋮⋮</span><span class="pixel xs">MONITOR RADAR</span></span>
               <div class="bar-right">
                 <span class="xs-txt c-accent" id="radar-mode-tag">MON 1 LOCK</span>
                 <button class="arc-btn btn-mini" id="btn-peek-mon1">PEEK</button>
-                <button class="arc-btn btn-mini" data-hide-panel="show_radar" title="Hide Radar">✕</button>
+                <button class="arc-btn btn-mini" data-hide-panel="show_radar">✕</button>
               </div>
             </div>
             <div class="box-pad">
               <div class="radar-canvas-wrap" id="radar-wrap"></div>
               <div class="peek-drawer hidden" id="peek-drawer">
-                <div class="peek-head">
-                  <span>MON 1 SNAPSHOT (EPHEMERAL)</span>
-                  <button class="arc-btn btn-mini" id="btn-close-peek">X</button>
-                </div>
+                <div class="peek-head"><span>MON 1 SNAPSHOT (EPHEMERAL)</span><button class="arc-btn btn-mini" id="btn-close-peek">X</button></div>
                 <img id="peek-img" alt="Monitor 1 preview" />
               </div>
             </div>
           </article>
 
-          <div class="split-handle" data-resize="bottom-grid" title="Drag to resize panels"></div>
-
-          <article class="box" id="panel-top-apps">
+          <article class="box hud-widget" id="panel-top-apps" data-wid="topapps" draggable="true">
             <div class="box-title-bar">
-              <span class="pixel xs">TOP APPS TODAY</span>
+              <span><span class="drag-grip">⋮⋮</span><span class="pixel xs">TOP APPS TODAY</span></span>
               <div class="bar-right">
                 <button class="arc-btn btn-mini" data-nav-jump="apps">ALL »</button>
-                <button class="arc-btn btn-mini" data-hide-panel="show_top_apps" title="Hide Top Apps">✕</button>
+                <button class="arc-btn btn-mini" data-hide-panel="show_top_apps">✕</button>
               </div>
             </div>
-            <div class="box-pad">
-              <div class="app-bar-list" id="hud-top-apps">
-                <div class="empty-state">Clock time on Monitor 1 to populate apps.</div>
-              </div>
-            </div>
+            <div class="box-pad"><div class="app-bar-list" id="hud-top-apps"><div class="empty-state">Clock time on Monitor 1 to populate apps.</div></div></div>
           </article>
         </div>
       </section>
@@ -407,6 +339,9 @@
           </div>
         </div>
 
+        <h3 class="pixel sub-head">UNLOCKABLE PETS (USE WITH ANY THEME!)</h3>
+        <div class="pet-species-grid" id="pet-species-grid"></div>
+
         <h3 class="pixel sub-head">PET CLOTHES &amp; TOYS</h3>
         <div class="pet-shop-grid mb-md" id="pet-shop-grid"></div>
 
@@ -425,6 +360,9 @@
         </article>
         <h3 class="pixel sub-head mt-lg">COLOR PALETTES</h3>
         <div class="themes-grid" id="themes-grid"></div>
+
+        <h3 class="pixel sub-head mt-lg">TEXTURE PACKS</h3>
+        <div class="texture-pills" id="texture-pills-shop"></div>
         <article class="box mt-md"><div class="box-title-bar"><span class="pixel xs">RECENT PURCHASES</span></div><div class="box-pad"><div id="redemptions-list" class="redemptions-list"></div></div></article>
       </section>
 
@@ -501,11 +439,20 @@
                 <input type="checkbox" id="cfg-pet-enabled" class="retro-switch" />
               </label>
               <div class="field-group">
-                <label class="field-label">MASCOT CHARACTER</label>
+                <label class="field-label">PET PLAY AREA RADIUS (% OF SCREEN WIDTH): <strong id="cfg-roam-readout">20%</strong></label>
+                <input type="range" id="cfg-roam-slider" min="0" max="100" step="5" value="20" class="retro-slider" />
+                <div class="c-muted" style="font-size:11px">Drag the pet on your desktop to set the center of its play circle!</div>
+              </div>
+              <div class="field-group">
+                <label class="field-label">WINDOW TEXTURE PACK</label>
+                <div class="texture-pills" id="texture-pills-cfg"></div>
+              </div>
+              <div class="field-group">
+                <label class="field-label">MASCOT CHARACTER (UNLOCK IN SHOP)</label>
                 <select id="cfg-pet-species" class="retro-select">
-                  <option value="auto">Auto (Shiro on Shinchan theme, Cat otherwise)</option>
-                  <option value="cat">Mochi (Pastel Cat)</option>
-                  <option value="shiro">Shiro (Shinchan's White Dog)</option>
+                  <option value="cat">Mochi (Pastel Kitten)</option>
+                  <option value="shiro">Shiro (Fluffy White Dog)</option>
+                  <option value="kuro">Kuro (Void Kitten)</option>
                 </select>
               </div>
               <label class="toggle-row">
@@ -623,6 +570,30 @@
                 <label class="color-item">TEXT<input type="color" id="clr-text" value="#3d2b24" /></label>
                 <label class="color-item">PROD / GOOD<input type="color" id="clr-good" value="#2fbf8f" /></label>
                 <label class="color-item">GOLD<input type="color" id="clr-gold" value="#f4a226" /></label>
+              </div>
+            </div>
+          </article>
+
+          <article class="box dev-card" style="grid-column: 1 / -1;">
+            <div class="box-title-bar">
+              <span class="pixel xs">DEVELOPER MODE</span>
+              <span class="cfg-live-val" id="dev-status-badge">LOCKED</span>
+            </div>
+            <div class="box-pad">
+              <div id="dev-locked-view" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                <input type="password" id="dev-password-input" class="retro-input" placeholder="Enter developer password..." style="min-width:260px" />
+                <button class="arc-btn btn-primary" id="btn-dev-unlock">UNLOCK DEV MODE</button>
+              </div>
+              <div id="dev-unlocked-view" class="dev-grid hidden">
+                <button class="arc-btn btn-primary" data-dev="unlock_all">★ UNLOCK EVERYTHING + 5K G</button>
+                <button class="arc-btn" data-dev="unlock_themes">ALL THEMES</button>
+                <button class="arc-btn" data-dev="unlock_pets">ALL PETS</button>
+                <button class="arc-btn" data-dev="unlock_items">ALL CLOTHES &amp; TOYS</button>
+                <button class="arc-btn" data-dev="unlock_achievements">ALL ACHIEVEMENTS</button>
+                <button class="arc-btn" data-dev="add_gold">+5,000 GOLD</button>
+                <button class="arc-btn" data-dev="add_xp">+5,000 XP</button>
+                <button class="arc-btn" data-dev="test_level_up">TEST LEVEL UP</button>
+                <button class="arc-btn btn-quit" data-dev="lock">LOCK DEV</button>
               </div>
             </div>
           </article>

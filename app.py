@@ -465,7 +465,7 @@ class GrindEngine:
                     "combo_mult": cinfo_now["multiplier"],
                     "monitor_label": mon_label,
                     "show_quote": bool(settings.get("widget_quotes", True)),
-                    "show_cat": bool(settings.get("widget_cat", True)),
+                    "show_cat": bool(settings.get("widget_cat", True)) and not bool(settings.get("pet_enabled", True)),
                     "show_spotify": bool(settings.get("widget_spotify", True)),
                     "quote": quote_now["text"],
                     "quote_speaker": quote_now["speaker"],
@@ -482,6 +482,7 @@ class GrindEngine:
                     "mode": "work" if self.work_mode else "chill",
                     "is_idle": self.is_idle,
                     "combo_mult": cinfo_now["multiplier"],
+                    "roam_pct": int(settings.get("pet_roam_pct", 20)),
                 })
 
     def toggle_work_mode(self, target: Optional[bool] = None) -> Dict[str, Any]:
@@ -562,19 +563,24 @@ class GrindAPI:
         new_settings = self.db.update_settings(updates or {})
         if self.widget and "widget_enabled" in (updates or {}):
             self.widget.set_visible(bool(new_settings.get("widget_enabled")))
-        if self.widget and self.widget.is_visible() and any(k in (updates or {}) for k in ("widget_quotes", "widget_cat", "widget_spotify", "active_theme", "idle_threshold_sec")):
+        if self.widget and self.widget.is_visible() and any(k in (updates or {}) for k in ("widget_quotes", "widget_cat", "widget_spotify", "active_theme", "idle_threshold_sec", "pet_enabled")):
             self.widget.update({
                 "show_quote": bool(new_settings.get("widget_quotes", True)),
-                "show_cat": bool(new_settings.get("widget_cat", True)),
+                "show_cat": bool(new_settings.get("widget_cat", True)) and not bool(new_settings.get("pet_enabled", True)),
                 "show_spotify": bool(new_settings.get("widget_spotify", True)),
-                "theme": new_settings.get("active_theme", "arcade_16"),
+                "theme": new_settings.get("active_theme", "pastel_pop"),
                 "idle_limit": int(new_settings.get("idle_threshold_sec", 10)),
             })
         if self.popup and "active_theme" in (updates or {}):
             self.popup.set_theme(str(new_settings.get("active_theme", "pastel_pop")))
-        if self.pet and any(k in (updates or {}) for k in ("pet_enabled", "pet_species", "pet_equipped_cloth", "pet_equipped_toy", "active_theme")):
+        if self.pet and any(k in (updates or {}) for k in ("pet_enabled", "pet_species", "pet_equipped_cloth", "pet_equipped_toy", "pet_roam_pct", "active_theme")):
             ps = self.db.get_pet_state()
-            self.pet.update({"species": ps["species"], "cloth": ps["equipped_cloth"], "toy": ps["equipped_toy"]})
+            self.pet.update({
+                "species": ps["species"],
+                "cloth": ps["equipped_cloth"],
+                "toy": ps["equipped_toy"],
+                "roam_pct": int(new_settings.get("pet_roam_pct", 20)),
+            })
             if "pet_enabled" in (updates or {}):
                 self.pet.set_visible(bool(new_settings.get("pet_enabled", True)))
         return {"ok": True, "settings": new_settings}
@@ -582,12 +588,39 @@ class GrindAPI:
     def toggle_pet(self, target: Optional[bool] = None) -> Dict[str, Any]:
         cur = bool(self.db.get_settings().get("pet_enabled", True))
         nxt = (not cur) if target is None else bool(target)
-        self.db.update_settings({"pet_enabled": nxt})
+        s = self.db.update_settings({"pet_enabled": nxt})
         if self.pet:
             ps = self.db.get_pet_state()
-            self.pet.update({"species": ps["species"], "cloth": ps["equipped_cloth"], "toy": ps["equipped_toy"]})
+            self.pet.update({"species": ps["species"], "cloth": ps["equipped_cloth"], "toy": ps["equipped_toy"], "roam_pct": int(s.get("pet_roam_pct", 20))})
             self.pet.set_visible(nxt)
+        if self.widget and self.widget.is_visible():
+            self.widget.update({"show_cat": bool(s.get("widget_cat", True)) and not nxt})
         return {"ok": True, "pet_enabled": nxt}
+
+    def unlock_or_equip_pet_species(self, species_id: str) -> Dict[str, Any]:
+        res = self.db.unlock_or_equip_pet_species(species_id)
+        if res.get("ok") and self.pet:
+            ps = self.db.get_pet_state()
+            self.pet.update({"species": ps["species"], "cloth": ps["equipped_cloth"], "toy": ps["equipped_toy"]})
+        return res
+
+    def unlock_dev_mode(self, password: str) -> Dict[str, Any]:
+        return self.db.verify_dev_password(password)
+
+    def dev_action(self, action: str) -> Dict[str, Any]:
+        if action == "test_level_up":
+            if not self.db.get_settings().get("dev_mode"):
+                return {"ok": False, "error": "Dev mode is locked."}
+            lvl = self.db.get_hud_quick_stats()
+            self.engine._push_event("level_up", {"level": lvl["level"]})
+            if self.popup:
+                self.popup.show("LEVEL UP!", f"NOW LEVEL {lvl['level']}", f"RANK: {lvl['rank']}", "level_up", str(self.db.get_settings().get("active_theme", "pastel_pop")))
+            return {"ok": True, "msg": "Level-up popup triggered!"}
+        res = self.db.dev_action(action)
+        if res.get("ok") and self.pet:
+            ps = self.db.get_pet_state()
+            self.pet.update({"species": ps["species"], "cloth": ps["equipped_cloth"], "toy": ps["equipped_toy"]})
+        return res
 
     def buy_or_equip_pet_item(self, item_id: str) -> Dict[str, Any]:
         res = self.db.buy_or_equip_pet_item(item_id)
@@ -632,7 +665,7 @@ class GrindAPI:
                     "combo_mult": live.get("combo", {}).get("multiplier", 1.0),
                     "monitor_label": live.get("tracked", {}).get("monitor_label", "MON 1"),
                     "show_quote": bool(s.get("widget_quotes", True)),
-                    "show_cat": bool(s.get("widget_cat", True)),
+                    "show_cat": bool(s.get("widget_cat", True)) and not bool(s.get("pet_enabled", True)),
                     "show_spotify": bool(s.get("widget_spotify", True)),
                     "quote": live.get("quote", {}).get("text", ""),
                     "quote_speaker": live.get("quote", {}).get("speaker", "COACH"),
@@ -800,9 +833,21 @@ def main():
         db.interact_pet(action)
         engine._push_event("pet_interact", {"action": action})
 
-    pet = PetOverlay(on_interact=on_pet_interact)
+    def on_pet_anchor(ax: int, ay: int):
+        db.update_settings({"pet_anchor_x": int(ax), "pet_anchor_y": int(ay)})
+
+    pet_anchor = None
+    if settings.get("pet_anchor_x") is not None and settings.get("pet_anchor_y") is not None:
+        pet_anchor = (int(settings["pet_anchor_x"]), int(settings["pet_anchor_y"]))
+
+    pet = PetOverlay(initial_anchor=pet_anchor, on_interact=on_pet_interact, on_anchor_changed=on_pet_anchor)
     ps_init = db.get_pet_state()
-    pet.update({"species": ps_init["species"], "cloth": ps_init["equipped_cloth"], "toy": ps_init["equipped_toy"]})
+    pet.update({
+        "species": ps_init["species"],
+        "cloth": ps_init["equipped_cloth"],
+        "toy": ps_init["equipped_toy"],
+        "roam_pct": int(settings.get("pet_roam_pct", 20)),
+    })
     pet.set_visible(bool(settings.get("pet_enabled", True)))
 
     quotes_mgr = QuoteManager(EXPORT_DIR / "quotes_cache.json")

@@ -1,18 +1,15 @@
 """
-Separate Roaming Interactive Desktop Pet Overlay for GrindOS v1.4.0.
+High-Resolution Interactive Desktop Pet Overlay for GrindOS v1.5.0.
 
-Crisp 1-bit chroma-key transparency (WS_EX_LAYERED + LWA_COLORKEY magenta #ff00ff):
-- NO ugly window rectangle, NO blur, NO glass — just the cute pixel pet,
-  clothes, toys, hearts & treats floating directly over your desktop!
-- Species:
-    * 'cat'   — Mochi, fluffy peach-cream pixel cat with sparkly eyes
-    * 'shiro' — Shiro (Shinchan's iconic fluffy white cloud dog!)
+Crisp 1-bit chroma-key transparency (WS_EX_LAYERED + LWA_COLORKEY #ff00ff):
+- 32x28 detailed pixel sprites (wide-forehead chubby KITTEN, fluffy SHIRO pup, void KURO kitten)
+- Real dynamic poses: stand/walk, sit, loaf, stretch, nap, and LYING ON BACK (belly_up!)
 - Talking-Tom-style interactions:
-    * Single-click      -> PET / CUDDLE (hearts, happy squish, +happiness)
-    * Double-click      -> FEED SNACK (pixel treat + chomp, +happiness)
-    * Mouse wheel scroll-> BELLY RUB (happy wiggle + sparkles, +happiness)
-    * Drag              -> Pick up & place anywhere on any monitor
-- Plays around with equipped shop toys & roams smoothly across your screen!
+    * Single-click       -> PET / CUDDLE (hearts, ^^ eyes, happy bounce)
+    * Double-click       -> FEED SNACK (cookie drop + chomp + crumbs)
+    * Mouse wheel scroll -> BELLY RUB (LIES DOWN ON BACK wiggling paws in the air!)
+    * Drag               -> Move & set new play-area anchor center!
+- Autonomous playful activities strictly bounded to `roam_pct`% around the anchor!
 """
 
 from __future__ import annotations
@@ -21,9 +18,8 @@ import ctypes
 import math
 import random
 import threading
-import time
 from ctypes import wintypes
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 user32 = ctypes.windll.user32
 gdi32 = ctypes.windll.gdi32
@@ -39,7 +35,6 @@ LWA_COLORKEY = 0x00000001
 SW_HIDE = 0
 SW_SHOWNOACTIVATE = 4
 SWP_NOSIZE = 0x0001
-SWP_NOMOVE = 0x0002
 SWP_NOACTIVATE = 0x0010
 SWP_SHOWWINDOW = 0x0040
 HWND_TOPMOST = -1
@@ -56,12 +51,9 @@ WM_LBUTTONDBLCLK = 0x0203
 WM_MOUSEMOVE = 0x0200
 WM_MOUSEWHEEL = 0x020A
 WM_USER = 0x0400
-WM_PET_UPDATE = WM_USER + 51
 WM_PET_VIS = WM_USER + 52
 
 IDC_HAND = 32649
-IDC_ARROW = 32512
-
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
 
@@ -71,30 +63,44 @@ def rgb(hex_str: str) -> int:
     return int(h[0:2], 16) | (int(h[2:4], 16) << 8) | (int(h[4:6], 16) << 16)
 
 
-CHROMA = rgb("#ff00ff")  # Magic transparent key (never used in sprite art!)
-
-# Shared crisp pixel colors
-OUT = rgb("#2b1e2e")       # Warm plum-ink outline (way cuter than pure harsh black!)
+CHROMA = rgb("#ff00ff")
 WHITE = rgb("#ffffff")
-CREAM = rgb("#fff8ec")
-FUR_MAIN = rgb("#ffc38b")  # Soft pastel ginger-peach
-FUR_SHAD = rgb("#e89a65")
-FUR_STRIPE = rgb("#cc7447")
+CREAM = rgb("#fff8ee")
+OUT_WARM = rgb("#3a2433")
 PINK = rgb("#ff85a2")
-PINK_SOFT = rgb("#ffb8c9")
+PINK_DK = rgb("#e65b7d")
+PINK_SOFT = rgb("#ffc4d4")
 GOLD = rgb("#ffd43b")
-GOLD_DK = rgb("#e6a800")
 RED = rgb("#ef3e36")
-BLUE = rgb("#45b7e8")
+BLUE = rgb("#4cc9f0")
 MINT = rgb("#52d1a0")
 LAV = rgb("#b388eb")
-DARK = rgb("#2b2d42")
+DARK = rgb("#242038")
 GREY = rgb("#b0b7c3")
-GREY_DK = rgb("#7d8594")
-COOKIE = rgb("#c9884a")
-COOKIE_DK = rgb("#6e4320")
-SHIRO_WHITE = rgb("#fafaff")
-SHIRO_SHAD = rgb("#d9e2f2")
+COOKIE = rgb("#cc894b")
+COOKIE_DK = rgb("#6e411e")
+
+# Species color palettes
+SPECIES_COLORS = {
+    "cat": {
+        "out": OUT_WARM, "fur": rgb("#ffc794"), "shad": rgb("#eb9f67"),
+        "stripe": rgb("#cc7042"), "belly": CREAM, "ear_in": PINK,
+        "eye": rgb("#2b1c26"), "glint2": rgb("#99f0ff"), "nose": PINK,
+        "whisker": rgb("#704758"),
+    },
+    "kuro": {
+        "out": rgb("#14111c"), "fur": rgb("#2d273d"), "shad": rgb("#1f1a2c"),
+        "stripe": rgb("#463d5e"), "belly": rgb("#3d3552"), "ear_in": rgb("#d486a8"),
+        "eye": GOLD, "glint2": rgb("#fff6b3"), "nose": rgb("#f29cb5"),
+        "whisker": rgb("#7d7399"),
+    },
+    "shiro": {
+        "out": rgb("#3d3c4e"), "fur": rgb("#fafbff"), "shad": rgb("#dce4f5"),
+        "stripe": rgb("#e5ecfa"), "belly": WHITE, "ear_in": PINK_SOFT,
+        "eye": rgb("#232230"), "glint2": rgb("#ffe0ea"), "nose": rgb("#2f2c3d"),
+        "whisker": rgb("#9ba4ba"),
+    },
+}
 
 
 class RECT(ctypes.Structure):
@@ -128,7 +134,7 @@ class MSG(ctypes.Structure):
     ]
 
 
-# 64-bit safe prototypes using c_void_p for struct pointers (zero collisions!)
+# 64-bit safe prototypes using c_void_p for struct pointers
 user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 user32.DefWindowProcW.restype = LRESULT
 user32.RegisterClassW.argtypes = [ctypes.c_void_p]
@@ -183,23 +189,30 @@ def _fill(hdc, x: int, y: int, w: int, h: int, col: int):
 
 
 class PetOverlay:
-    """Floating pixel-art interactive companion (Mochi Cat / Shiro Dog)."""
+    """High-res pixel desktop pet with real poses, lying belly rubs, & play radius."""
 
     CELL = 4
-    W = 160
-    H = 140
+    W = 200
+    H = 160
     TIMER_ID = 99
 
-    def __init__(self, on_interact: Optional[Callable[[str], None]] = None):
+    def __init__(
+        self,
+        initial_anchor: Optional[Tuple[int, int]] = None,
+        on_interact: Optional[Callable[[str], None]] = None,
+        on_anchor_changed: Optional[Callable[[int, int], None]] = None,
+    ):
         self.on_interact = on_interact
+        self.on_anchor_changed = on_anchor_changed
         self._lock = threading.RLock()
         self._state: Dict[str, Any] = {
-            "species": "cat",       # 'cat' | 'shiro'
-            "cloth": "",            # equipped accessory ID
-            "toy": "",              # equipped toy ID
-            "mode": "work",         # 'work' | 'chill'
+            "species": "cat",
+            "cloth": "",
+            "toy": "",
+            "mode": "work",
             "is_idle": False,
             "combo_mult": 1.0,
+            "roam_pct": 20,
         }
         self._visible = False
         self._hwnd: Optional[int] = None
@@ -207,20 +220,24 @@ class PetOverlay:
         self._ready = threading.Event()
         self._wndproc_ref = None
 
-        # Animation & roaming state
-        self._frame = 0
-        self._facing = 1  # 1 right, -1 left
-        self._pos_x = 900.0
+        self._initial_anchor = initial_anchor
+        self._anchor_x = 1200.0
+        self._anchor_y = 820.0
+        self._pos_x = 1200.0
         self._pos_y = 820.0
         self._vx = 1.6
-        self._roam_pause = 0
-        self._action = "idle"  # 'idle' | 'pet' | 'snack' | 'rub'
+        self._facing = 1
+        self._frame = 0
+
+        # Dynamic poses: 'walk' | 'sit' | 'loaf' | 'stretch' | 'belly_up' | 'nap'
+        self._pose = "sit"
+        self._pose_timer = 30
+        self._action = "none"  # 'none' | 'pet' | 'snack' | 'rub'
         self._action_ticks = 0
         self._particles: List[Dict[str, Any]] = []
         self._dragging = False
         self._drag_off = (0, 0)
         self._drag_moved = False
-        self._last_click_t = 0.0
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -249,220 +266,275 @@ class PetOverlay:
         for _ in range(count):
             self._particles.append({
                 "kind": kind,
-                "x": random.randint(46, 114),
-                "y": random.randint(24, 58),
-                "vx": random.uniform(-1.4, 1.4),
-                "vy": random.uniform(-3.0, -1.2),
-                "life": random.randint(10, 18),
+                "x": random.randint(56, 144),
+                "y": random.randint(24, 68),
+                "vx": random.uniform(-1.5, 1.5),
+                "vy": random.uniform(-3.0, -1.1),
+                "life": random.randint(12, 20),
             })
 
     def _trigger_action(self, action: str):
         self._action = action
-        self._action_ticks = 14 if action != "snack" else 18
-        self._roam_pause = 26
         if action == "pet":
+            self._action_ticks = 16
+            self._pose = "sit"
+            self._pose_timer = 30
             self._spawn_fx("heart", 5)
         elif action == "snack":
+            self._action_ticks = 20
+            self._pose = "sit"
+            self._pose_timer = 36
             self._spawn_fx("crumb", 7)
         elif action == "rub":
-            self._spawn_fx("sparkle", 6)
+            # Belly rub -> LIES DOWN ON BACK wiggling happily!
+            self._action_ticks = 30
+            self._pose = "belly_up"
+            self._pose_timer = 36
+            self._spawn_fx("heart", 4)
+            self._spawn_fx("sparkle", 5)
         if self.on_interact:
             threading.Thread(target=self.on_interact, args=(action,), daemon=True).start()
 
-    def _draw_px(self, hdc, ox: int, oy: int, gx: int, gy: int, gw: int, gh: int, col: int, flip: bool = False, span: int = 24):
+    def _px(self, hdc, ox: int, oy: int, gx: int, gy: int, gw: int, gh: int, col: int, flip: bool = False, span: int = 32):
         c = self.CELL
         if flip:
             gx = span - gx - gw
         _fill(hdc, ox + gx * c, oy + gy * c, gw * c, gh * c, col)
 
-    def _draw_cat(self, hdc, ox: int, oy: int, flip: bool, st: dict):
-        px = lambda gx, gy, gw, gh, col: self._draw_px(hdc, ox, oy, gx, gy, gw, gh, col, flip, 24)
-        frame = self._frame
+    def _draw_kitten_head(self, hdc, ox: int, oy: int, flip: bool, sp: dict, species: str, st: dict, wide_happy: bool = False):
+        px = lambda gx, gy, gw, gh, col: self._px(hdc, ox, oy, gx, gy, gw, gh, col, flip, 32)
+        f = self._frame
+        blink = (f % 18 == 0) or st.get("is_idle") or (self._pose == "nap")
         act = self._action
-        is_idle = bool(st.get("is_idle"))
-        mode = st.get("mode", "work")
-        fast = float(st.get("combo_mult", 1.0)) >= 1.5 and mode == "work" and not is_idle
-
-        bob = 0 if is_idle else (1 if (act in ("pet", "rub") and frame % 2 == 0) else (1 if (frame % 6 == 3 and not fast) else 0))
-        ear_tw = 1 if (frame % 11 == 0 and not is_idle) else 0
-        tail_sw = -1 if (frame % 6) < 3 else 1
-        blink = (frame % 14 == 0) or is_idle
-        oy_b = oy + bob * 3
-
-        # Swishing fluffy tail
-        tx = 17
-        self._draw_px(hdc, ox, oy_b, tx, 14, 4, 2, OUT, flip, 24)
-        self._draw_px(hdc, ox, oy_b, tx, 14, 3, 2, FUR_MAIN, flip, 24)
-        self._draw_px(hdc, ox, oy_b, tx + 2 + (1 if tail_sw > 0 else 0), 9, 3, 6, OUT, flip, 24)
-        self._draw_px(hdc, ox, oy_b, tx + 3 + (1 if tail_sw > 0 else 0), 10, 2, 4, FUR_STRIPE, flip, 24)
-        self._draw_px(hdc, ox, oy_b, tx + 3 + (1 if tail_sw > 0 else 0), 8, 2, 2, CREAM, flip, 24)
-
-        # Ears (warm outlined pastel cat!)
-        px(5, 3 + ear_tw, 4, 5, OUT); px(6, 4 + ear_tw, 2, 4, FUR_MAIN); px(6, 5 + ear_tw, 1, 2, PINK)
-        px(13, 3, 4, 5, OUT); px(14, 4, 2, 4, FUR_MAIN); px(15, 5, 1, 2, PINK)
-
-        # Round fluffy head outline + fill
-        px(4, 6, 14, 9, OUT)
-        px(3, 8, 16, 6, OUT)
-        px(5, 7, 12, 7, FUR_MAIN)
-        px(4, 8, 14, 5, FUR_MAIN)
-        # Cute cheek fluff & tabby forehead stripes
-        px(4, 11, 14, 3, CREAM)
-        px(9, 7, 1, 2, FUR_STRIPE); px(11, 7, 1, 2, FUR_STRIPE); px(13, 7, 1, 2, FUR_STRIPE)
-        px(4, 10, 2, 1, PINK_SOFT); px(16, 10, 2, 1, PINK_SOFT)  # blush!
-
-        # Sparkly expressive eyes!
-        if mode == "chill" or st.get("cloth") == "cool_shades":
-            px(5, 9, 5, 3, DARK); px(12, 9, 5, 3, DARK)
-            px(10, 10, 2, 1, DARK)
-            px(6, 9, 1, 1, WHITE); px(13, 9, 1, 1, WHITE)
-        elif act in ("pet", "rub"):
-            # Ecstatic ^^ eyes
-            px(6, 10, 1, 1, OUT); px(7, 9, 2, 1, OUT); px(9, 10, 1, 1, OUT)
-            px(13, 10, 1, 1, OUT); px(14, 9, 2, 1, OUT); px(16, 10, 1, 1, OUT)
-        elif blink:
-            px(6, 10, 3, 1, OUT); px(13, 10, 3, 1, OUT)
-        else:
-            # Big shiny dark eyes with sparkling white eye-glint!
-            px(6, 9, 3, 3, OUT); px(6, 9, 1, 1, WHITE); px(8, 11, 1, 1, PINK_SOFT)
-            px(13, 9, 3, 3, OUT); px(13, 9, 1, 1, WHITE); px(15, 11, 1, 1, PINK_SOFT)
-
-        # Cute nose & mouth
-        px(10, 11, 2, 1, PINK)
-        if act == "snack":
-            px(10, 12, 2, 2, PINK)  # open chomp mouth!
-        else:
-            px(9, 12, 1, 1, OUT); px(12, 12, 1, 1, OUT)
-
-        # Plump cozy body
-        px(5, 14, 12, 7, OUT)
-        px(6, 14, 10, 6, FUR_MAIN)
-        px(8, 15, 6, 5, CREAM)
-        # Cute tapping paws
-        pl = 1 if (frame % 4 == 0 and not is_idle and self._roam_pause == 0) else 0
-        pr = 1 if (frame % 4 == 2 and not is_idle and self._roam_pause == 0) else 0
-        px(6, 20 - pl, 3, 2, OUT); px(7, 20 - pl, 2, 1, WHITE)
-        px(13, 20 - pr, 3, 2, OUT); px(13, 20 - pr, 2, 1, WHITE)
-
-        self._draw_clothes(hdc, ox, oy_b, flip, st.get("cloth", ""))
-
-    def _draw_shiro(self, hdc, ox: int, oy: int, flip: bool, st: dict):
-        """Shiro — Shinchan's iconic fluffy round cloud-white dog!"""
-        px = lambda gx, gy, gw, gh, col: self._draw_px(hdc, ox, oy, gx, gy, gw, gh, col, flip, 24)
-        frame = self._frame
-        act = self._action
-        is_idle = bool(st.get("is_idle"))
         mode = st.get("mode", "work")
 
-        bob = 0 if is_idle else (1 if (act in ("pet", "rub") and frame % 2 == 0) else (1 if frame % 5 == 2 else 0))
-        oy_b = oy + bob * 3
-        tail_w = 1 if (frame % 4 < 2) else 0
-        blink = (frame % 15 == 0) or is_idle
-
-        # Cotton puff wagging tail
-        self._draw_px(hdc, ox, oy_b, 18, 12 - tail_w, 4, 4, OUT, flip, 24)
-        self._draw_px(hdc, ox, oy_b, 19, 13 - tail_w, 2, 2, SHIRO_WHITE, flip, 24)
-
-        # Fluffy cloud ears (floppy rounded sides!)
-        px(2, 9, 4, 5, OUT); px(3, 10, 2, 3, SHIRO_WHITE)
-        px(16, 9, 4, 5, OUT); px(17, 10, 2, 3, SHIRO_WHITE)
-
-        # Big fluffy marshmallow head!
-        px(5, 5, 12, 10, OUT)
-        px(4, 7, 14, 7, OUT)
-        px(6, 6, 10, 8, SHIRO_WHITE)
-        px(5, 7, 12, 6, SHIRO_WHITE)
-        px(5, 12, 12, 2, SHIRO_SHAD)  # soft cloud shading
-        px(5, 10, 2, 1, PINK_SOFT); px(15, 10, 2, 1, PINK_SOFT)
-
-        # Eyes with white sparkle!
-        if mode == "chill" or st.get("cloth") == "cool_shades":
-            px(6, 9, 4, 3, DARK); px(12, 9, 4, 3, DARK)
-            px(10, 10, 2, 1, DARK); px(7, 9, 1, 1, WHITE); px(13, 9, 1, 1, WHITE)
-        elif act in ("pet", "rub"):
-            px(7, 10, 1, 1, OUT); px(8, 9, 1, 1, OUT); px(9, 10, 1, 1, OUT)
-            px(13, 10, 1, 1, OUT); px(14, 9, 1, 1, OUT); px(15, 10, 1, 1, OUT)
-        elif blink:
-            px(7, 10, 2, 1, OUT); px(13, 10, 2, 1, OUT)
+        if species == "shiro":
+            # Fluffy cloud-white SHIRO head + soft floppy ears!
+            px(3, 8, 4, 7, sp["out"]); px(4, 9, 2, 5, sp["fur"])  # floppy left ear
+            px(23, 8, 4, 7, sp["out"]); px(24, 9, 2, 5, sp["fur"])  # floppy right ear
+            # Scalloped cloud puff top forehead
+            px(7, 3, 16, 12, sp["out"])
+            px(6, 5, 18, 9, sp["out"])
+            px(5, 7, 20, 6, sp["out"])
+            px(8, 4, 14, 10, sp["fur"])
+            px(7, 6, 16, 7, sp["fur"])
+            px(6, 8, 18, 4, sp["fur"])
+            px(7, 12, 16, 2, sp["shad"])
+            px(7, 10, 2, 1, PINK_SOFT); px(21, 10, 2, 1, PINK_SOFT)
+            # Eyes
+            if mode == "chill" or st.get("cloth") == "cool_shades":
+                px(8, 8, 5, 3, DARK); px(17, 8, 5, 3, DARK); px(13, 9, 4, 1, DARK)
+                px(9, 8, 1, 1, WHITE); px(18, 8, 1, 1, WHITE)
+            elif act in ("pet", "rub") or wide_happy:
+                px(9, 9, 1, 1, sp["out"]); px(10, 8, 2, 1, sp["out"]); px(12, 9, 1, 1, sp["out"])
+                px(18, 9, 1, 1, sp["out"]); px(19, 8, 2, 1, sp["out"]); px(21, 9, 1, 1, sp["out"])
+            elif blink:
+                px(9, 9, 3, 1, sp["out"]); px(18, 9, 3, 1, sp["out"])
+            else:
+                px(9, 8, 3, 3, sp["eye"]); px(9, 8, 1, 1, WHITE)
+                px(18, 8, 3, 3, sp["eye"]); px(18, 8, 1, 1, WHITE)
+            # Button nose + happy tongue
+            px(14, 10, 2, 2, sp["nose"])
+            if act in ("pet", "rub", "snack") or f % 10 < 4:
+                px(14, 12, 2, 2, PINK)
         else:
-            px(7, 9, 2, 2, OUT); px(7, 9, 1, 1, WHITE)
-            px(13, 9, 2, 2, OUT); px(13, 9, 1, 1, WHITE)
+            # WIDE-FOREHEAD CHUBBY KITTEN (short wide triangular kitten ears, NOT rabbit!)
+            # Left ear (wide base 5px, short height 4px!)
+            px(6, 4, 4, 1, sp["out"])
+            px(5, 5, 6, 3, sp["out"])
+            px(6, 5, 4, 3, sp["fur"])
+            px(7, 6, 2, 2, sp["ear_in"])
+            # Right ear (wide-set, short triangular!)
+            px(20, 4, 4, 1, sp["out"])
+            px(19, 5, 6, 3, sp["out"])
+            px(20, 5, 4, 3, sp["fur"])
+            px(21, 6, 2, 2, sp["ear_in"])
 
-        # Cute nose + happy pink tongue
-        px(10, 11, 2, 1, OUT)
-        if act in ("pet", "rub", "snack") or (frame % 8 < 4 and not is_idle):
-            px(10, 12, 2, 2, PINK)
+            # Big wide round chubby kitten head (1.4x wider than body!)
+            px(7, 6, 16, 10, sp["out"])
+            px(5, 7, 20, 8, sp["out"])
+            px(4, 9, 22, 5, sp["out"])
+            px(7, 7, 16, 8, sp["fur"])
+            px(6, 8, 18, 6, sp["fur"])
+            px(5, 9, 20, 4, sp["fur"])
+            # Soft cream lower muzzle cheeks
+            px(6, 12, 18, 3, sp["belly"])
+            px(5, 11, 2, 2, sp["belly"]); px(23, 11, 2, 2, sp["belly"])
+            # Cute tabby forehead stripes (wide forehead!)
+            px(12, 7, 1, 2, sp["stripe"]); px(14, 7, 2, 3, sp["stripe"]); px(17, 7, 1, 2, sp["stripe"])
+            # Whiskers (tiny cute horizontal pixel lines)
+            px(2, 11, 3, 1, sp["whisker"]); px(2, 13, 3, 1, sp["whisker"])
+            px(25, 11, 3, 1, sp["whisker"]); px(25, 13, 3, 1, sp["whisker"])
+            # Rosy blush
+            px(6, 12, 2, 1, PINK_SOFT); px(22, 12, 2, 1, PINK_SOFT)
 
-        # Classic Shiro red collar + fluffy round body
-        px(5, 14, 12, 7, OUT)
-        px(6, 15, 10, 5, SHIRO_WHITE)
-        px(7, 14, 8, 2, RED)  # Shiro's collar!
-        px(10, 15, 2, 1, GOLD)
+            # HUGE adorable sparkling kitten eyes!
+            if mode == "chill" or st.get("cloth") == "cool_shades":
+                px(7, 9, 6, 4, DARK); px(17, 9, 6, 4, DARK); px(13, 10, 4, 1, DARK)
+                px(8, 9, 2, 1, WHITE); px(18, 9, 2, 1, WHITE)
+            elif act in ("pet", "rub") or wide_happy:
+                px(8, 11, 1, 1, sp["out"]); px(9, 10, 2, 1, sp["out"]); px(11, 11, 1, 1, sp["out"])
+                px(18, 11, 1, 1, sp["out"]); px(19, 10, 2, 1, sp["out"]); px(21, 11, 1, 1, sp["out"])
+            elif blink:
+                px(8, 11, 4, 1, sp["out"]); px(18, 11, 4, 1, sp["out"])
+            else:
+                # Left eye (4x4 sparkly!)
+                px(8, 9, 4, 4, sp["eye"])
+                px(8, 9, 2, 2, WHITE)        # main starlight glint!
+                px(11, 12, 1, 1, sp["glint2"])  # bottom sparkle!
+                # Right eye (4x4 sparkly!)
+                px(18, 9, 4, 4, sp["eye"])
+                px(18, 9, 2, 2, WHITE)
+                px(21, 12, 1, 1, sp["glint2"])
 
-        # Little cloud legs
-        pl = 1 if (frame % 4 == 0 and not is_idle and self._roam_pause == 0) else 0
-        pr = 1 if (frame % 4 == 2 and not is_idle and self._roam_pause == 0) else 0
-        px(6, 20 - pl, 3, 2, OUT); px(7, 20 - pl, 2, 1, SHIRO_WHITE)
-        px(13, 20 - pr, 3, 2, OUT); px(13, 20 - pr, 2, 1, SHIRO_WHITE)
+            # Tiny pink nose + sweet 'w' mouth
+            px(14, 12, 2, 1, sp["nose"])
+            if act == "snack":
+                px(14, 13, 2, 2, PINK_DK)
+            else:
+                px(13, 13, 1, 1, sp["out"]); px(15, 13, 1, 1, sp["out"]); px(16, 13, 1, 1, sp["out"])
 
-        self._draw_clothes(hdc, ox, oy_b, flip, st.get("cloth", ""))
+        # Draw hat / crown / mask clothes on head
+        self._draw_head_clothes(hdc, ox, oy, flip, st.get("cloth", ""))
 
-    def _draw_clothes(self, hdc, ox: int, oy: int, flip: bool, cloth: str):
-        if not cloth:
-            return
-        px = lambda gx, gy, gw, gh, col: self._draw_px(hdc, ox, oy, gx, gy, gw, gh, col, flip, 24)
-        if cloth == "bell_collar":
-            px(6, 14, 10, 2, RED)
-            px(10, 15, 2, 2, GOLD); px(10, 15, 1, 1, WHITE)
-        elif cloth == "strawberry_bow":
-            px(5, 5, 2, 2, PINK); px(8, 5, 2, 2, PINK); px(7, 5, 1, 2, RED)
-        elif cloth == "cozy_scarf":
-            px(5, 14, 12, 2, RED)
-            px(6, 14, 2, 2, CREAM); px(10, 14, 2, 2, CREAM); px(14, 14, 2, 2, CREAM)
-            px(13, 16, 2, 3, RED)
+    def _draw_head_clothes(self, hdc, ox: int, oy: int, flip: bool, cloth: str):
+        px = lambda gx, gy, gw, gh, col: self._px(hdc, ox, oy, gx, gy, gw, gh, col, flip, 32)
+        if cloth == "strawberry_bow":
+            px(5, 4, 3, 2, PINK); px(9, 4, 3, 2, PINK); px(8, 4, 1, 2, RED)
         elif cloth == "wizard_hat":
-            px(5, 6, 12, 2, LAV)
-            px(7, 4, 8, 2, LAV)
-            px(9, 2, 4, 2, LAV)
-            px(10, 1, 2, 1, LAV)
-            px(10, 4, 2, 2, GOLD)
+            px(7, 5, 16, 2, LAV); px(9, 3, 12, 2, LAV); px(11, 1, 8, 2, LAV); px(13, 0, 4, 1, LAV)
+            px(14, 3, 2, 2, GOLD)
         elif cloth == "action_mask":
-            px(4, 8, 14, 4, MINT)
-            px(6, 9, 3, 2, WHITE); px(13, 9, 3, 2, WHITE)
-            px(7, 9, 1, 2, OUT); px(14, 9, 1, 2, OUT)
+            px(6, 9, 18, 4, MINT)
+            px(8, 9, 4, 3, WHITE); px(18, 9, 4, 3, WHITE)
+            px(9, 10, 2, 2, DARK); px(19, 10, 2, 2, DARK)
         elif cloth == "mini_crown":
-            px(8, 3, 6, 3, OUT)
-            px(8, 3, 1, 2, GOLD); px(10, 2, 2, 3, GOLD); px(13, 3, 1, 2, GOLD)
-            px(9, 4, 4, 2, GOLD)
-            px(10, 4, 1, 1, RED); px(12, 4, 1, 1, BLUE)
+            px(10, 2, 10, 4, OUT_WARM)
+            px(11, 2, 2, 3, GOLD); px(14, 1, 2, 4, GOLD); px(17, 2, 2, 3, GOLD)
+            px(11, 4, 8, 2, GOLD); px(14, 4, 2, 1, RED)
         elif cloth == "angel_halo":
-            px(7, 1, 8, 2, GOLD)
-            px(8, 1, 6, 1, WHITE)
+            px(10, 1, 10, 2, GOLD); px(11, 1, 8, 1, WHITE)
+
+    def _draw_neck_clothes(self, hdc, ox: int, oy: int, flip: bool, cloth: str, species: str):
+        px = lambda gx, gy, gw, gh, col: self._px(hdc, ox, oy, gx, gy, gw, gh, col, flip, 32)
+        if cloth == "bell_collar" or (species == "shiro" and not cloth):
+            px(9, 15, 12, 2, RED)
+            px(14, 16, 2, 2, GOLD); px(14, 16, 1, 1, WHITE)
+        elif cloth == "cozy_scarf":
+            px(8, 15, 14, 2, RED)
+            px(10, 15, 2, 2, CREAM); px(14, 15, 2, 2, CREAM); px(18, 15, 2, 2, CREAM)
+            px(18, 17, 3, 4, RED)
+
+    def _draw_pet(self, hdc, ox: int, oy: int, flip: bool, st: dict):
+        species = st.get("species", "cat")
+        sp = SPECIES_COLORS.get(species, SPECIES_COLORS["cat"])
+        px = lambda gx, gy, gw, gh, col: self._px(hdc, ox, oy, gx, gy, gw, gh, col, flip, 32)
+        f = self._frame
+        pose = self._pose
+
+        # 1. LYING ON BACK — BELLY RUB POSE!
+        if pose == "belly_up":
+            wiggle = 1 if (f % 4 < 2) else -1
+            oy_r = oy + 20 + wiggle
+            # Soft tummy lying flat sideways!
+            self._px(hdc, ox, oy_r, 5, 9, 22, 10, sp["out"], flip, 32)
+            self._px(hdc, ox, oy_r, 6, 10, 20, 8, sp["fur"], flip, 32)
+            self._px(hdc, ox, oy_r, 10, 9, 12, 7, sp["belly"], flip, 32)  # fluffy belly facing UP!
+            # Wiggling tail at back end
+            tw = 1 if (f % 3 == 0) else 0
+            self._px(hdc, ox, oy_r, 2, 13 - tw, 4, 3, sp["out"], flip, 32)
+            self._px(hdc, ox, oy_r, 3, 13 - tw, 3, 2, sp["fur"], flip, 32)
+            # Four cute tiny paws curled UP in the air!
+            pl = 1 if (f % 4 < 2) else 0
+            self._px(hdc, ox, oy_r, 9, 5 + pl, 3, 4, sp["out"], flip, 32)
+            self._px(hdc, ox, oy_r, 10, 6 + pl, 1, 3, sp["belly"], flip, 32)
+            self._px(hdc, ox, oy_r, 18, 6 - pl, 3, 4, sp["out"], flip, 32)
+            self._px(hdc, ox, oy_r, 19, 7 - pl, 1, 3, sp["belly"], flip, 32)
+            # Happy pink paw pads!
+            self._px(hdc, ox, oy_r, 10, 5 + pl, 1, 1, PINK, flip, 32)
+            self._px(hdc, ox, oy_r, 19, 6 - pl, 1, 1, PINK, flip, 32)
+            # Head tilted happily on the side!
+            self._draw_kitten_head(hdc, ox + 20, oy_r - 20, flip, sp, species, st, wide_happy=True)
+            return
+
+        # 2. LOAF / NAP POSE (tucked cozy rounded bun!)
+        if pose in ("loaf", "nap"):
+            breath = 1 if (f % 10 < 5) else 0
+            oy_l = oy + 14 + breath
+            # Curled cozy loaf body
+            px(5, 13, 20, 9, sp["out"])
+            px(6, 14, 18, 7, sp["fur"])
+            px(9, 17, 12, 4, sp["belly"])
+            # Curled tail hugging the side
+            px(23, 15, 3, 6, sp["out"]); px(24, 16, 1, 4, sp["stripe"])
+            self._draw_kitten_head(hdc, ox, oy_l - 8, flip, sp, species, st)
+            self._draw_neck_clothes(hdc, ox, oy_l - 8, flip, st.get("cloth", ""), species)
+            return
+
+        # 3. STRETCH POSE
+        if pose == "stretch":
+            oy_s = oy + 8
+            px(4, 14, 22, 6, sp["out"])
+            px(5, 15, 20, 4, sp["fur"])
+            px(10, 17, 10, 2, sp["belly"])
+            # Extended front paws!
+            px(4, 19, 5, 3, sp["out"]); px(5, 20, 3, 1, WHITE)
+            px(21, 19, 5, 3, sp["out"]); px(22, 20, 3, 1, WHITE)
+            # High happy tail!
+            px(24, 7, 3, 8, sp["out"]); px(25, 8, 1, 7, sp["stripe"])
+            self._draw_kitten_head(hdc, ox - 8, oy_s - 4, flip, sp, species, st)
+            return
+
+        # 4. STAND / WALK / SIT POSE (chubby small kitten body under big cute head!)
+        bob = 2 if (pose == "walk" and f % 4 == 2) else (0 if pose == "sit" else (1 if f % 6 == 3 else 0))
+        if self._action in ("pet", "snack") and f % 2 == 0:
+            bob -= 3
+        oy_b = oy + bob
+
+        # Cute expressive curved tail
+        tw = 1 if (f % 6 < 3) else -1
+        px(20, 17, 5, 2, sp["out"]); px(20, 17, 4, 2, sp["fur"])
+        px(23 + (1 if tw > 0 else 0), 11, 3, 7, sp["out"])
+        px(24 + (1 if tw > 0 else 0), 12, 1, 5, sp["stripe"])
+        px(24 + (1 if tw > 0 else 0), 10, 2, 2, sp["belly"])
+
+        # Small chubby kitten body (under wide forehead head!)
+        px(8, 15, 14, 8, sp["out"])
+        px(9, 15, 12, 7, sp["fur"])
+        px(11, 16, 8, 6, sp["belly"])
+        # Cute little paws (step during walk!)
+        pl = 1 if (pose == "walk" and f % 4 == 0) else 0
+        pr = 1 if (pose == "walk" and f % 4 == 2) else 0
+        px(9, 22 - pl, 4, 3, sp["out"]); px(10, 22 - pl, 2, 2, WHITE)
+        px(17, 22 - pr, 4, 3, sp["out"]); px(18, 22 - pr, 2, 2, WHITE)
+
+        self._draw_kitten_head(hdc, ox, oy_b, flip, sp, species, st)
+        self._draw_neck_clothes(hdc, ox, oy_b, flip, st.get("cloth", ""), species)
 
     def _draw_toy(self, hdc, tx: int, ty: int, toy: str):
         if not toy:
             return
-        hop = int(abs(math.sin(self._frame * 0.45)) * 5) if self._roam_pause == 0 else 0
+        hop = int(abs(math.sin(self._frame * 0.4)) * 5) if self._pose == "walk" else 0
         y = ty - hop
         c = 3
         def tp(gx, gy, gw, gh, col):
             _fill(hdc, tx + gx * c, y + gy * c, gw * c, gh * c, col)
 
         if toy == "wool_ball":
-            tp(1, 0, 4, 6, OUT); tp(0, 1, 6, 4, OUT)
-            tp(1, 1, 4, 4, PINK); tp(2, 1, 2, 1, PINK_SOFT)
-            tp(1, 3, 4, 1, RED); tp(3, 1, 1, 4, RED)
-            tp(6, 5, 3, 1, PINK)  # trailing yarn string
+            tp(1, 0, 5, 7, OUT_WARM); tp(0, 1, 7, 5, OUT_WARM)
+            tp(1, 1, 5, 5, PINK); tp(2, 1, 2, 1, PINK_SOFT)
+            tp(1, 3, 5, 1, RED); tp(3, 1, 1, 5, RED)
+            tp(7, 6, 3, 1, PINK)
         elif toy == "windup_mouse":
-            tp(1, 2, 5, 3, OUT); tp(2, 2, 3, 2, GREY)
-            tp(1, 1, 2, 2, PINK); tp(5, 3, 3, 1, PINK_SOFT)
-            tp(2, 2, 1, 1, OUT)
+            tp(1, 2, 6, 3, OUT_WARM); tp(2, 2, 4, 2, GREY)
+            tp(1, 1, 2, 2, PINK); tp(6, 3, 3, 1, PINK_SOFT)
+            tp(2, 2, 1, 1, OUT_WARM)
         elif toy == "fish_plush":
-            tp(1, 1, 6, 4, OUT); tp(2, 2, 4, 2, BLUE)
-            tp(7, 1, 2, 4, BLUE); tp(3, 2, 1, 1, WHITE)
+            tp(1, 1, 7, 4, OUT_WARM); tp(2, 2, 5, 2, BLUE)
+            tp(8, 1, 2, 4, BLUE); tp(3, 2, 1, 1, WHITE)
         elif toy == "mini_bone":
-            tp(0, 2, 8, 2, OUT); tp(1, 2, 6, 2, CREAM)
-            tp(0, 1, 2, 4, CREAM); tp(6, 1, 2, 4, CREAM)
+            tp(0, 2, 9, 2, OUT_WARM); tp(1, 2, 7, 2, CREAM)
+            tp(0, 1, 2, 4, CREAM); tp(7, 1, 2, 4, CREAM)
         elif toy == "star_ball":
             tp(2, 0, 2, 6, GOLD); tp(0, 2, 6, 2, GOLD); tp(2, 2, 2, 2, WHITE)
 
@@ -489,42 +561,33 @@ class PetOverlay:
         bmp = gdi32.CreateCompatibleBitmap(hdc, self.W, self.H)
         old_bmp = gdi32.SelectObject(mem, bmp)
 
-        # Fill chroma key (becomes 100% crisp transparent!)
         _fill(mem, 0, 0, self.W, self.H, CHROMA)
 
         with self._lock:
             st = dict(self._state)
 
         flip = self._facing < 0
-        # Draw mascot centered
-        if st.get("species") == "shiro":
-            self._draw_shiro(mem, 30, 34, flip, st)
-        else:
-            self._draw_cat(mem, 30, 34, flip, st)
+        self._draw_pet(mem, 24, 34, flip, st)
 
-        # Draw equipped toy beside mascot
         toy = st.get("toy", "")
         if toy:
-            tx = 122 if not flip else 10
-            self._draw_toy(mem, tx, 102, toy)
+            tx = 152 if not flip else 12
+            self._draw_toy(mem, tx, 114, toy)
 
-        # Draw floating snack treat during double-click snack animation
         if self._action == "snack" and self._action_ticks > 6:
-            sy = 68 - int((self._action_ticks - 6) * 2.5)
-            sx = 70
-            _fill(mem, sx, sy, 16, 16, OUT)
-            _fill(mem, sx + 2, sy + 2, 12, 12, COOKIE)
-            _fill(mem, sx + 4, sy + 5, 3, 3, COOKIE_DK)
-            _fill(mem, sx + 9, sy + 8, 3, 3, COOKIE_DK)
+            sy = 78 - int((self._action_ticks - 6) * 2.2)
+            sx = 82
+            _fill(mem, sx, sy, 18, 18, OUT_WARM)
+            _fill(mem, sx + 2, sy + 2, 14, 14, COOKIE)
+            _fill(mem, sx + 5, sy + 6, 3, 3, COOKIE_DK)
+            _fill(mem, sx + 10, sy + 9, 3, 3, COOKIE_DK)
 
-        # Sleepy Z when AFK
-        if st.get("is_idle") and (self._frame % 4 < 2):
-            _fill(mem, 114, 24, 12, 3, RED)
-            _fill(mem, 118, 27, 4, 3, RED)
-            _fill(mem, 114, 30, 12, 3, RED)
+        if (st.get("is_idle") or self._pose == "nap") and (self._frame % 6 < 3):
+            _fill(mem, 134, 24, 12, 3, RED)
+            _fill(mem, 138, 27, 4, 3, RED)
+            _fill(mem, 134, 30, 12, 3, RED)
 
         self._draw_particles(mem)
-
         gdi32.BitBlt(hdc, 0, 0, self.W, self.H, mem, 0, 0, 0x00CC0020)
         gdi32.SelectObject(mem, old_bmp)
         gdi32.DeleteObject(bmp)
@@ -536,43 +599,52 @@ class PetOverlay:
         if self._action_ticks > 0:
             self._action_ticks -= 1
             if self._action_ticks == 0:
-                self._action = "idle"
+                self._action = "none"
 
-        # Update particles
         for p in self._particles:
-            p["x"] += p["vx"]
-            p["y"] += p["vy"]
-            p["vy"] += 0.25
-            p["life"] -= 1
+            p["x"] += p["vx"]; p["y"] += p["vy"]; p["vy"] += 0.25; p["life"] -= 1
         self._particles = [p for p in self._particles if p["life"] > 0]
 
-        # Gentle playful roaming when not dragging / idle / napping
-        if not self._dragging and not self._state.get("is_idle") and self._state.get("mode") != "chill":
-            if self._roam_pause > 0:
-                self._roam_pause -= 1
-            else:
+        is_idle = bool(self._state.get("is_idle"))
+        chill = self._state.get("mode") == "chill"
+
+        if is_idle and self._action == "none":
+            self._pose = "nap"
+        elif not self._dragging and self._action == "none":
+            self._pose_timer -= 1
+            if self._pose_timer <= 0:
+                if chill:
+                    self._pose = random.choice(["loaf", "sit", "nap"])
+                    self._pose_timer = random.randint(40, 80)
+                else:
+                    roam_pct = max(0, min(100, int(self._state.get("roam_pct", 20))))
+                    choices = ["sit", "loaf", "stretch"] if roam_pct == 0 else ["walk", "walk", "sit", "loaf", "stretch"]
+                    self._pose = random.choice(choices)
+                    self._pose_timer = random.randint(24, 58)
+                    if self._pose == "walk":
+                        self._vx = random.choice([-1.5, 1.5])
+                        self._facing = 1 if self._vx > 0 else -1
+
+            # Keep walking strictly inside anchor ± play radius!
+            if self._pose == "walk":
                 sw = user32.GetSystemMetrics(0)
-                self._pos_x += self._vx
-                if self._pos_x < 10:
-                    self._pos_x = 10
-                    self._vx = abs(self._vx)
-                    self._facing = 1
-                elif self._pos_x > max(40, sw - self.W - 10):
-                    self._pos_x = float(max(40, sw - self.W - 10))
-                    self._vx = -abs(self._vx)
-                    self._facing = -1
-                if random.random() < 0.014:
-                    self._roam_pause = random.randint(25, 65)
-                elif random.random() < 0.008:
-                    self._vx = -self._vx
-                    self._facing = 1 if self._vx > 0 else -1
-                user32.SetWindowPos(hwnd, HWND_TOPMOST, int(self._pos_x), int(self._pos_y), self.W, self.H, SWP_NOSIZE | SWP_NOACTIVATE)
+                roam_pct = max(0, min(100, int(self._state.get("roam_pct", 20))))
+                half_range = (sw * (roam_pct / 100.0)) / 2.0
+                min_x = max(4.0, self._anchor_x - half_range)
+                max_x = min(float(max(40, sw - self.W - 4)), self._anchor_x + half_range)
+                if max_x > min_x + 4:
+                    self._pos_x += self._vx
+                    if self._pos_x <= min_x:
+                        self._pos_x = min_x; self._vx = abs(self._vx); self._facing = 1
+                    elif self._pos_x >= max_x:
+                        self._pos_x = max_x; self._vx = -abs(self._vx); self._facing = -1
+                    user32.SetWindowPos(hwnd, HWND_TOPMOST, int(self._pos_x), int(self._pos_y), self.W, self.H, SWP_NOSIZE | SWP_NOACTIVATE)
 
         user32.InvalidateRect(hwnd, None, False)
 
     def _run(self):
         hinst = kernel32.GetModuleHandleW(None)
-        cls_name = "GrindOSPetOverlayClass"
+        cls_name = "GrindOSPetOverlayV2Class"
         hand = user32.LoadCursorW(None, ctypes.c_void_p(IDC_HAND))
 
         def wndproc(hwnd, msg, wparam, lparam):
@@ -592,26 +664,21 @@ class PetOverlay:
                 if wparam:
                     user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
                     user32.SetWindowPos(hwnd, HWND_TOPMOST, int(self._pos_x), int(self._pos_y), self.W, self.H, SWP_NOACTIVATE | SWP_SHOWWINDOW)
-                    user32.SetTimer(hwnd, self.TIMER_ID, 120, None)
+                    user32.SetTimer(hwnd, self.TIMER_ID, 125, None)
                 else:
                     user32.KillTimer(hwnd, self.TIMER_ID)
                     user32.ShowWindow(hwnd, SW_HIDE)
                 return 0
             if msg == WM_LBUTTONDOWN:
-                pt = POINT()
-                user32.GetCursorPos(ctypes.byref(pt))
-                rc = RECT()
-                user32.GetWindowRect(hwnd, ctypes.byref(rc))
+                pt = POINT(); user32.GetCursorPos(ctypes.byref(pt))
+                rc = RECT(); user32.GetWindowRect(hwnd, ctypes.byref(rc))
                 self._drag_off = (pt.x - rc.left, pt.y - rc.top)
-                self._dragging = True
-                self._drag_moved = False
+                self._dragging = True; self._drag_moved = False
                 user32.SetCapture(hwnd)
                 return 0
             if msg == WM_MOUSEMOVE and self._dragging:
-                pt = POINT()
-                user32.GetCursorPos(ctypes.byref(pt))
-                nx = pt.x - self._drag_off[0]
-                ny = pt.y - self._drag_off[1]
+                pt = POINT(); user32.GetCursorPos(ctypes.byref(pt))
+                nx, ny = pt.x - self._drag_off[0], pt.y - self._drag_off[1]
                 if abs(nx - self._pos_x) > 4 or abs(ny - self._pos_y) > 4:
                     self._drag_moved = True
                 self._pos_x, self._pos_y = float(nx), float(ny)
@@ -620,16 +687,18 @@ class PetOverlay:
             if msg == WM_LBUTTONUP and self._dragging:
                 self._dragging = False
                 user32.ReleaseCapture()
-                if not self._drag_moved:
-                    # Single-click = Pet / Cuddle!
+                if self._drag_moved:
+                    # Update play-area anchor center to where the user dropped the pet!
+                    self._anchor_x, self._anchor_y = self._pos_x, self._pos_y
+                    if self.on_anchor_changed:
+                        self.on_anchor_changed(int(self._anchor_x), int(self._anchor_y))
+                else:
                     self._trigger_action("pet")
                 return 0
             if msg == WM_LBUTTONDBLCLK:
-                # Double-click = Feed Snack!
                 self._trigger_action("snack")
                 return 0
             if msg == WM_MOUSEWHEEL:
-                # Scroll = Belly Rub!
                 self._trigger_action("rub")
                 return 0
             if msg == WM_CLOSE:
@@ -643,23 +712,25 @@ class PetOverlay:
 
         self._wndproc_ref = WNDPROC(wndproc)
         wc = WNDCLASSW()
-        wc.style = 0x0008  # CS_DBLCLKS
+        wc.style = 0x0008
         wc.lpfnWndProc = self._wndproc_ref
         wc.hInstance = hinst
         wc.hCursor = hand
         wc.lpszClassName = cls_name
         user32.RegisterClassW(ctypes.byref(wc))
 
-        sw = user32.GetSystemMetrics(0)
-        sh = user32.GetSystemMetrics(1)
-        self._pos_x = float(max(40, sw - 260))
-        self._pos_y = float(max(80, sh - self.H - 64))
+        if self._initial_anchor:
+            self._anchor_x, self._anchor_y = float(self._initial_anchor[0]), float(self._initial_anchor[1])
+        else:
+            sw = user32.GetSystemMetrics(0)
+            sh = user32.GetSystemMetrics(1)
+            self._anchor_x = float(max(40, sw - 280))
+            self._anchor_y = float(max(80, sh - self.H - 64))
+        self._pos_x, self._pos_y = self._anchor_x, self._anchor_y
 
         hwnd = user32.CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-            cls_name,
-            "GrindOS Pet",
-            WS_POPUP,
+            cls_name, "GrindOS Pet", WS_POPUP,
             int(self._pos_x), int(self._pos_y), self.W, self.H,
             None, None, hinst, None,
         )
@@ -672,7 +743,7 @@ class PetOverlay:
 
         if self._visible:
             user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
-            user32.SetTimer(hwnd, self.TIMER_ID, 120, None)
+            user32.SetTimer(hwnd, self.TIMER_ID, 125, None)
 
         msg = MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
