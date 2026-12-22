@@ -165,7 +165,15 @@ class GrindEngine:
             try:
                 self._tick(dt_sec, time.time())
             except Exception as exc:
-                # Keep tracking resilient no matter what Win32 throws
+                import traceback
+                err_txt = traceback.format_exc()
+                try:
+                    log_path = EXPORT_DIR / "grindos.log"
+                    log_path.parent.mkdir(parents=True, exist_ok=True)
+                    with open(log_path, "a", encoding="utf-8") as lf:
+                        lf.write(f"\n[{dt.datetime.now().isoformat()}] TICK ERROR:\n{err_txt}")
+                except Exception:
+                    pass
                 with self._lock:
                     self._live_state["error"] = str(exc)
 

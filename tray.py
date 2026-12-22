@@ -110,7 +110,7 @@ class MSG(ctypes.Structure):
 # Explicit 64-bit safe prototypes
 user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 user32.DefWindowProcW.restype = LRESULT
-user32.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASSW)]
+user32.RegisterClassW.argtypes = [ctypes.c_void_p]
 user32.RegisterClassW.restype = wintypes.ATOM
 user32.CreateWindowExW.argtypes = [
     wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
@@ -130,8 +130,8 @@ user32.DestroyMenu.argtypes = [wintypes.HMENU]
 user32.DestroyWindow.argtypes = [wintypes.HWND]
 user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 user32.SetForegroundWindow.argtypes = [wintypes.HWND]
-user32.GetCursorPos.argtypes = [ctypes.POINTER(POINT)]
-shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(NOTIFYICONDATAW)]
+user32.GetCursorPos.argtypes = [ctypes.c_void_p]
+shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.c_void_p]
 shell32.Shell_NotifyIconW.restype = wintypes.BOOL
 kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
 kernel32.GetModuleHandleW.restype = wintypes.HMODULE

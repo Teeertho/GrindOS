@@ -8,6 +8,7 @@ data/
 # Build artifacts
 build/
 dist/
+release/
 *.spec
 __pycache__/
 *.pyc
