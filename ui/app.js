@@ -9,7 +9,64 @@ const state = {
   polling: false,
   lastQuoteText: "",
   typeTimer: null,
+  expandedBrowsers: new Set(),
 };
+
+const BROWSER_NAMES = {
+  "chrome.exe": "Google Chrome",
+  "msedge.exe": "Microsoft Edge",
+  "brave.exe": "Brave Browser",
+  "firefox.exe": "Firefox",
+  "opera.exe": "Opera",
+  "opera_gx.exe": "Opera GX",
+  "vivaldi.exe": "Vivaldi",
+  "arc.exe": "Arc Browser",
+  "zen.exe": "Zen Browser",
+  "chromium.exe": "Chromium",
+};
+
+function groupAppsWithBrowsers(rows) {
+  const totalSec = (rows || []).reduce((acc, r) => acc + (r.seconds || 0), 0) || 1;
+  const groups = [];
+  const browserMap = new Map();
+  for (const a of (rows || [])) {
+    const lowProc = (a.process_name || "").toLowerCase();
+    const isBrowser = Boolean(BROWSER_NAMES[lowProc]) && a.app_key !== "__idle__";
+    if (!isBrowser) {
+      groups.push({ ...a, isBrowserGroup: false, sites: [] });
+      continue;
+    }
+    let g = browserMap.get(lowProc);
+    if (!g) {
+      g = {
+        isBrowserGroup: true,
+        app_key: lowProc,
+        process_name: a.process_name,
+        app_name: BROWSER_NAMES[lowProc],
+        monitor_label: a.monitor_label || "MON 1",
+        seconds: 0,
+        catTotals: { productive: 0, neutral: 0, unproductive: 0 },
+        sites: [],
+      };
+      browserMap.set(lowProc, g);
+      groups.push(g);
+    }
+    g.seconds += Number(a.seconds || 0);
+    if (g.catTotals[a.category] !== undefined) g.catTotals[a.category] += Number(a.seconds || 0);
+    g.sites.push({
+      ...a,
+      site_display: a.site_label || a.app_name || "Browser Tab",
+    });
+  }
+  for (const g of browserMap.values()) {
+    g.pct = Math.round((g.seconds / totalSec) * 100);
+    g.category = Object.entries(g.catTotals).sort((x, y) => y[1] - x[1])[0][0] || "productive";
+    g.sites.sort((x, y) => (y.seconds || 0) - (x.seconds || 0));
+    g.sites.forEach((s) => { s.site_pct = Math.round(((s.seconds || 0) / Math.max(1, g.seconds)) * 100); });
+  }
+  groups.sort((x, y) => (y.seconds || 0) - (x.seconds || 0));
+  return groups;
+}
 
 const SFX = {
   ctx: null,
@@ -372,12 +429,12 @@ function renderHudTab(d) {
 
   if (settings.show_top_apps !== false) {
     const topWrap = document.getElementById("hud-top-apps");
-    const topApps = (d.apps || []).slice(0, 6);
+    const topApps = groupAppsWithBrowsers(d.apps || []).slice(0, 6);
     topWrap.innerHTML = topApps.length
       ? topApps.map((a) => `
         <div class="app-bar-item">
           <div class="app-bar-top">
-            <span class="app-bar-name"><span class="cat-dot ${a.category}"></span>${esc(a.app_name)}</span>
+            <span class="app-bar-name"><span class="cat-dot ${a.category}"></span>${esc(a.app_name)}${a.isBrowserGroup && a.sites.length ? ` <span class="c-muted" style="font-size:11px">(${a.sites.length} site${a.sites.length === 1 ? "" : "s"})</span>` : ""}</span>
             <span class="app-bar-time mono">${fmtShort(a.seconds)} (${a.pct}%)</span>
           </div>
           <div class="meter-frame sm"><div class="meter-fill ${a.category === "productive" ? "fill-prod" : a.category === "unproductive" ? "fill-unprod" : "fill-neut"}" style="width:${Math.max(3, a.pct)}%"></div></div>
@@ -429,15 +486,44 @@ function renderAppsTab(d) {
   const query = (document.getElementById("apps-search").value || "").toLowerCase();
   const filt = document.getElementById("apps-filter").value;
   const rows = (d.apps || []).filter((a) => (filt === "all" || a.category === filt) && (!query || `${a.app_name} ${a.process_name} ${a.site_label}`.toLowerCase().includes(query)));
-  document.getElementById("apps-full-list").innerHTML = rows.length
-    ? rows.map((a) => {
+  const grouped = groupAppsWithBrowsers(rows);
+  const catBtns = (a, siteOverride) => ["productive", "neutral", "unproductive"]
+    .map((c) => `<button class="cat-btn ${c} ${a.category === c ? "active" : ""}" data-key="${esc(a.app_key)}" data-proc="${esc(a.process_name)}" data-site="${esc(siteOverride)}" data-name="${esc(a.app_name)}" data-cat="${c}">${c === "productive" ? "PROD" : c === "neutral" ? "NEUT" : "UNPR"}</button>`)
+    .join("");
+  document.getElementById("apps-full-list").innerHTML = grouped.length
+    ? grouped.map((a) => {
+        if (a.isBrowserGroup) {
+          const procKey = a.process_name.toLowerCase();
+          const isOpen = state.expandedBrowsers.has(procKey) || Boolean(query);
+          const sitesHtml = a.sites.map((s) => `
+            <div class="site-row">
+              <div><div class="site-row-name">${esc(s.site_display)}</div><div class="app-row-proc mono">${esc(s.process_name)} · ${s.site_pct}% of browser time</div></div>
+              <div class="mono c-muted">${esc(s.monitor_label)}</div>
+              <div class="meter-frame sm"><div class="meter-fill ${s.category === "productive" ? "fill-prod" : s.category === "unproductive" ? "fill-unprod" : "fill-neut"}" style="width:${Math.max(3, s.site_pct)}%"></div></div>
+              <div class="mono" style="text-align:right;font-weight:800">${fmtShort(s.seconds)}</div>
+              <div class="cat-switcher">${catBtns(s, s.site_label || "")}</div>
+            </div>`).join("");
+          return `<div class="browser-group ${isOpen ? "open" : ""}">
+            <div class="app-row browser-row" data-toggle-browser="${esc(procKey)}" title="Click to expand/collapse visited websites">
+              <div>
+                <div class="app-row-name"><span class="drop-arrow">${isOpen ? "▾" : "▸"}</span> [WEB] ${esc(a.app_name)} <span class="site-count-pill mono">${a.sites.length} site${a.sites.length === 1 ? "" : "s"}</span></div>
+                <div class="app-row-proc mono">${esc(a.process_name)} · Click to view websites (Incognito ignored)</div>
+              </div>
+              <div class="mono c-muted">${esc(a.monitor_label)}</div>
+              <div class="meter-frame sm"><div class="meter-fill ${a.category === "productive" ? "fill-prod" : a.category === "unproductive" ? "fill-unprod" : "fill-neut"}" style="width:${Math.max(3, a.pct)}%"></div></div>
+              <div class="mono" style="text-align:right;font-weight:800">${fmtShort(a.seconds)}</div>
+              <div class="cat-switcher">${catBtns(a, "")}</div>
+            </div>
+            <div class="site-dropdown ${isOpen ? "" : "hidden"}">${sitesHtml}</div>
+          </div>`;
+        }
         const isIdle = a.app_key === "__idle__";
         return `<div class="app-row">
           <div><div class="app-row-name">[${esc(appCode(a.app_name, a.process_name))}] ${esc(a.app_name)}</div><div class="app-row-proc mono">${esc(isIdle ? "Inactivity > limit" : a.process_name || "System")}</div></div>
           <div class="mono c-muted">${esc(a.monitor_label)}</div>
           <div class="meter-frame sm"><div class="meter-fill ${a.category === "productive" ? "fill-prod" : a.category === "unproductive" ? "fill-unprod" : "fill-neut"}" style="width:${Math.max(3, a.pct)}%"></div></div>
           <div class="mono" style="text-align:right;font-weight:800">${fmtShort(a.seconds)}</div>
-          <div class="cat-switcher">${isIdle ? `<span class="cat-badge cat-unproductive">AUTO AFK</span>` : ["productive", "neutral", "unproductive"].map((c) => `<button class="cat-btn ${c} ${a.category === c ? "active" : ""}" data-key="${esc(a.app_key)}" data-proc="${esc(a.process_name)}" data-site="${esc(a.site_label)}" data-name="${esc(a.app_name)}" data-cat="${c}">${c === "productive" ? "PROD" : c === "neutral" ? "NEUT" : "UNPR"}</button>`).join("")}</div>
+          <div class="cat-switcher">${isIdle ? `<span class="cat-badge cat-unproductive">AUTO AFK</span>` : catBtns(a, a.site_label || "")}</div>
         </div>`;
       }).join("")
     : `<div class="empty-state">No matching apps logged today.</div>`;
@@ -773,10 +859,22 @@ function bindEvents() {
   document.getElementById("apps-search").addEventListener("input", () => state.data && renderAppsTab(state.data));
   document.getElementById("apps-filter").addEventListener("change", () => state.data && renderAppsTab(state.data));
   document.getElementById("apps-full-list").addEventListener("click", async (e) => {
-    const btn = e.target.closest(".cat-btn"); if (!btn) return;
-    SFX.click();
-    await callApi("set_app_category", btn.dataset.key, btn.dataset.proc, btn.dataset.site, btn.dataset.name, btn.dataset.cat);
-    poll();
+    const btn = e.target.closest(".cat-btn");
+    if (btn) {
+      e.stopPropagation();
+      SFX.click();
+      await callApi("set_app_category", btn.dataset.key, btn.dataset.proc, btn.dataset.site, btn.dataset.name, btn.dataset.cat);
+      poll();
+      return;
+    }
+    const row = e.target.closest("[data-toggle-browser]");
+    if (row) {
+      const k = row.dataset.toggleBrowser;
+      if (state.expandedBrowsers.has(k)) state.expandedBrowsers.delete(k);
+      else state.expandedBrowsers.add(k);
+      SFX.click();
+      if (state.data) renderAppsTab(state.data);
+    }
   });
 
   document.getElementById("quests-grid").addEventListener("click", async (e) => {

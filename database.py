@@ -292,17 +292,8 @@ DEFAULT_APP_RULES = [
     ("gmail", "gmail", "neutral", "Gmail"),
     ("", "gmail", "neutral", "Gmail"),
     ("", "new tab", "neutral", "New Tab"),
-    # Entertainment / Distraction (Unproductive — user can flip any of these to Productive in 1 click!)
-    ("", "youtube", "unproductive", "YouTube"),
-    ("", "netflix", "unproductive", "Netflix"),
-    ("", "twitch", "unproductive", "Twitch"),
-    ("", "reddit", "unproductive", "Reddit"),
-    ("", "instagram", "unproductive", "Instagram"),
-    ("", "tiktok", "unproductive", "TikTok"),
-    ("", "facebook", "unproductive", "Facebook"),
-    ("", "x / twitter", "unproductive", "X / Twitter"),
-    ("", "prime video", "unproductive", "Prime Video"),
-    ("", "crunchyroll", "unproductive", "Crunchyroll"),
+    # Note: No websites are hardcoded as unproductive (e.g. YouTube is essential for editors!).
+    # Users can tag any individual website inside the browser dropdown in the LOG tab.
     ("steam.exe", "", "unproductive", "Steam"),
     ("steamwebhelper.exe", "", "unproductive", "Steam"),
     ("epicgameslauncher.exe", "", "unproductive", "Epic Games"),
@@ -596,9 +587,29 @@ class GrindDatabase:
                 (t_now,),
             )
             cur.execute(
-                "UPDATE usage_daily SET category='productive' WHERE date=? AND LOWER(process_name) IN ('chrome.exe','msedge.exe','brave.exe','firefox.exe','opera.exe','opera_gx.exe','vivaldi.exe','arc.exe','zen.exe','chromium.exe') AND category='neutral' AND LOWER(site_label) NOT IN ('youtube','netflix','twitch','reddit','instagram','tiktok','facebook','x / twitter','prime video','crunchyroll','new tab','gmail')",
+                "UPDATE usage_daily SET category='productive' WHERE date=? AND LOWER(process_name) IN ('chrome.exe','msedge.exe','brave.exe','firefox.exe','opera.exe','opera_gx.exe','vivaldi.exe','arc.exe','zen.exe','chromium.exe') AND category='neutral' AND LOWER(site_label) NOT IN ('new tab','gmail')",
                 (t_now,),
             )
+            # One-time v1.6.5 migration: clear old hardcoded unproductive website defaults
+            # so editors' sites (like YouTube) inherit their browser's Productive status!
+            mig_row = cur.execute("SELECT value FROM settings WHERE key='v165_cleared_site_defaults'").fetchone()
+            if not mig_row:
+                legacy_sites = (
+                    "youtube", "netflix", "twitch", "reddit", "instagram",
+                    "tiktok", "facebook", "x / twitter", "prime video", "crunchyroll",
+                )
+                placeholders = ",".join("?" for _ in legacy_sites)
+                cur.execute(
+                    f"DELETE FROM app_rules WHERE process_pattern='' AND category='unproductive' AND LOWER(title_pattern) IN ({placeholders})",
+                    legacy_sites,
+                )
+                cur.execute(
+                    f"UPDATE usage_daily SET category='productive' WHERE date=? AND category='unproductive' AND LOWER(site_label) IN ({placeholders})",
+                    (t_now, *legacy_sites),
+                )
+                cur.execute(
+                    "INSERT OR REPLACE INTO settings(key, value) VALUES('v165_cleared_site_defaults', 'true')"
+                )
             self._recompute_today_totals(t_now)
             # Rewards
             rcount = cur.execute("SELECT COUNT(*) FROM rewards").fetchone()[0]
@@ -740,12 +751,33 @@ class GrindDatabase:
                 """,
                 (pp, tp, category, app_name),
             )
-            # Also retroactively update today's usage row for instant visual feedback
+            # Also retroactively update today's usage row(s) for instant visual feedback
             t = today_str()
-            self.conn.execute(
-                "UPDATE usage_daily SET category=? WHERE date=? AND app_key=?",
-                (category, t, app_key),
-            )
+            if low_site:
+                self.conn.execute(
+                    "UPDATE usage_daily SET category=? WHERE date=? AND (app_key=? OR LOWER(site_label)=?)",
+                    (category, t, app_key, low_site),
+                )
+            else:
+                self.conn.execute(
+                    """
+                    UPDATE usage_daily SET category=?
+                    WHERE date=? AND (
+                        app_key=?
+                        OR (
+                            LOWER(process_name)=?
+                            AND (
+                                site_label=''
+                                OR LOWER(site_label) NOT IN (
+                                    SELECT LOWER(title_pattern) FROM app_rules
+                                    WHERE process_pattern='' AND title_pattern!=''
+                                )
+                            )
+                        )
+                    )
+                    """,
+                    (category, t, app_key, low_proc),
+                )
             self.conn.commit()
             self._recompute_today_totals(t)
 

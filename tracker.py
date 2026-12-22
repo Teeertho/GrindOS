@@ -434,12 +434,26 @@ def _friendly_app_name(process_name: str, title: str = "") -> str:
     return stem or process_name
 
 
+INCOGNITO_TITLE_RE = re.compile(
+    r"(\bincognito\b|\binprivate\b|\bprivate browsing\b|\btor window\b|\(private\)|\s[-—–]\s*private$)",
+    flags=re.IGNORECASE,
+)
+
+
+def is_incognito_window(process_name: str, title: str) -> bool:
+    """Return True if this browser window is an Incognito / InPrivate / Private tab."""
+    low_proc = (process_name or "").lower()
+    if low_proc not in BROWSER_PROCESSES:
+        return False
+    return bool(INCOGNITO_TITLE_RE.search((title or "").strip()))
+
+
 def extract_site_label(process_name: str, title: str) -> str:
     """If the window belongs to a browser, identify the active site/tab cleanly."""
     low_proc = process_name.lower()
     if low_proc not in BROWSER_PROCESSES:
         return ""
-    if not title:
+    if not title or is_incognito_window(process_name, title):
         return ""
 
     # Strip trailing browser name (" - Google Chrome", " — Mozilla Firefox", etc.)
@@ -612,6 +626,10 @@ class Win32Tracker:
 
             proc_name = self._get_cached_proc_name(pid)
             low_proc = proc_name.lower()
+
+            # Privacy: NEVER track Incognito / InPrivate / Private browsing windows!
+            if not is_self and is_incognito_window(low_proc, title):
+                return True
 
             # Skip Windows shell chrome / settings overlay processes
             if not is_self and low_proc in IGNORED_PROCESSES and cls != "ApplicationFrameWindow":
